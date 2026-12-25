@@ -69,7 +69,7 @@ It is made for these versions; others may give other results:
 |---|---|
 | FNIS | Behavior SE 7.6 |
 | Nemesis | v0.84-beta |
-| Pandora | preview-1f26bbc |
+| Pandora | preview-dd1fc50 |
 | d-merge | v3.0.0-beta.0 |
 
 A patcher that stops at one patch patches nothing at all. So the parts `fnis` and `nemesis` have only what every patcher
@@ -80,6 +80,12 @@ that reads them can read, and what stops one of them is an option of its own in 
 | Pandora Nemesis syntax | Nemesis (ERR 2004) |
 | FNIS RD in degrees (`RD 1.25 90`) | Nemesis (ERR 1088) |
 | Creature pa and km | FNIS |
+
+What Pandora (preview-dd1fc50) does not do, so that these tests are NG with it:
+
+- It does not read the `MD` and `RD` lines of FNIS lists: the actor plays, but does not move or turn.
+- It replaces the list of animation sets of a project (`$header$.txt`) with that of each Nemesis patch, so only the last
+  patch keeps its new sets. With both parts installed, `pa` and `km` work only in one of Nemesis and Pandora Nemesis syntax.
 
 ## The library
 

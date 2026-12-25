@@ -40,8 +40,8 @@ const PATCHERS: [(&str, &str, &str); 4] = [
     ),
     (
         "pandora",
-        "Pandora (preview-1f26bbc)",
-        "Reads FNIS lists, Nemesis patches, their Pandora syntax, and Pandora patches.",
+        "Pandora (preview-dd1fc50)",
+        "Reads FNIS lists (not their MD and RD lines: the actors play, but do not move or turn), Nemesis patches, their Pandora syntax, and Pandora patches. If several Nemesis patches add animation sets ($header$.txt), only those of the last one are left: install only one of the parts Nemesis and Pandora Nemesis syntax to test pa and km.",
     ),
     ("fnis", "FNIS (Behavior SE 7.6)", "Reads FNIS lists only."),
 ];
@@ -59,7 +59,7 @@ const PARTS: [Part; 10] = [
         folder: "fnis_rd_z",
         name: "FNIS RD in degrees",
         description: "An FNIS list whose RD lines have one number, the angle in degrees, where those of the part FNIS have a quaternion. The actor must turn in the same way. Nemesis stops at it with ERR 1088, and patches nothing then.",
-        read_by: &["dmerge", "pandora", "fnis"],
+        read_by: &["dmerge", "fnis"],
         breaks: &["nemesis"],
         recommended: true,
     },
@@ -67,7 +67,7 @@ const PARTS: [Part; 10] = [
         folder: "fnis_flyer",
         name: "FNIS Flyer",
         description: "An FNIS list with the namespace and events of FNIS Flyer, and MD and RD lines: the actor must move and turn, or that mod cannot fly. Do not install it together with the real FNIS Flyer: its list and behavior have the same paths, so one of the two takes the place of the other.",
-        read_by: &["dmerge", "nemesis", "pandora", "fnis"],
+        read_by: &["dmerge", "nemesis", "fnis"],
         breaks: &[],
         recommended: false,
     },

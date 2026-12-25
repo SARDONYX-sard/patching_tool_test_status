@@ -41,6 +41,9 @@ fn syntax(case: &Case) -> String {
     format!("{engine}/mod/{code}\nstate in {machine}, wildcard on {event}\nclip sends {}", case.done_event())
 }
 
+/// Only its flag `-md` is known to Pandora, not these lines.
+const NOT_PANDORA: &str = "Pandora does not read the MD and RD lines of FNIS lists: the actor stays.";
+
 fn of_kind(case: &Case) -> Vec<&'static str> {
     let is_fnis = case.format == Format::Fnis;
     match case.broken {
@@ -57,13 +60,20 @@ fn of_kind(case: &Case) -> Vec<&'static str> {
         }
         Kind::B => vec![],
         Kind::Md => {
-            vec!["MD is in animationdatasinglefile, found by the NAME OF THE CLIP: namespace_file, not the event."]
+            vec![
+                "MD is in animationdatasinglefile, found by the NAME OF THE CLIP: namespace_file, not the event.",
+                NOT_PANDORA,
+            ]
         }
         Kind::Rd => {
-            vec!["RD is in the same data as MD. Without bAnimationDriven in the state, the actor does not turn."]
+            vec![
+                "RD is in the same data as MD. Without bAnimationDriven in the state, the actor does not turn.",
+                NOT_PANDORA,
+            ]
         }
         Kind::RdZ => vec![
-            "RD with one number, degrees around the vertical axis. FNIS, Pandora and d-merge read it.",
+            "RD with one number, degrees around the vertical axis. FNIS and d-merge read it.",
+            NOT_PANDORA,
             "Nemesis stops at it (ERR 1088): it wants the 4 numbers of a quaternion, as the test rd has them.",
         ],
         Kind::S | Kind::So => vec!["Each step ends into the next one: the done event is sent by the last."],
@@ -88,7 +98,7 @@ fn of_kind(case: &Case) -> Vec<&'static str> {
         ],
         Kind::AnimVar => vec!["A variable of 0_master. Scripts read it with GetAnimationVariableInt."],
         Kind::FlyerB | Kind::FlyerS => vec![
-            "MD and RD are found by the NAME OF THE CLIP, FNISFlyer_file. If the arm moves but the actor stays, the patcher wrote another name, and FNIS Flyer cannot fly.",
+            "MD and RD are found by the NAME OF THE CLIP, FNISFlyer_file. If the arm moves but the actor stays, the patcher wrote another name, and FNIS Flyer cannot fly. So with Pandora, which does not read them.",
         ],
         Kind::Aa => vec![
             "Each time you activate it, the next idle: two slots, then that of the game. They are played if the variable FNISaa_mtidle has their number.",
@@ -101,11 +111,16 @@ fn of_format(case: &Case) -> Vec<&'static str> {
     const WAY_BACK: &str = "The state needs its own transition back on returnToDefault: without, it plays only once.";
     const FNIS_WAY_BACK: &str =
         "FNIS makes returnToDefault global in this creature. Without: OK once, NG if the same test is played again.";
+    const LAST_SETS_ONLY: &str = "Pandora replaces the list of sets ($header$.txt) with that of each patch: only the last patch keeps its new sets. So the pairs of Nemesis or those of Pandora Nemesis syntax are NG if both are installed.";
     let has_way_back = case.species.files.return_state.is_some() && !case.kind.is_paired();
     match case.format {
         Format::Fnis if case.is_creature_pair() => vec!["Lines of creatures for pa and km: only d-merge reads them."],
         Format::Fnis if case.kind.is_flyer() || matches!(case.kind.test(), Test::Variable | Test::Alternate) => vec![],
         Format::Fnis if has_way_back => vec![FNIS_WAY_BACK],
+        Format::PandoraNemesis if case.kind.is_paired() => {
+            vec!["Nemesis stops at it (ERR 2004), as its animation data is in the syntax of Pandora.", LAST_SETS_ONLY]
+        }
+        Format::Nemesis if case.kind.is_paired() => vec![LAST_SETS_ONLY],
         Format::PandoraNemesis => {
             vec![
                 "Its animation data is in the syntax of Pandora: Nemesis stops at it (ERR 2004).",
