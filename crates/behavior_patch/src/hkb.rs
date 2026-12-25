@@ -102,7 +102,7 @@ pub fn clip_generator(
 pub const ANIMATION_DRIVEN: &str = "bAnimationDriven";
 
 /// A generator that plays `generator`, and sets [`ANIMATION_DRIVEN`] as long as it does. The first of `names`
-/// is the generator to use in place of the clip. As FNIS makes it for a line with `MD` or `RD`.
+/// is the generator to use in place of the clip. As FNIS makes it for all lines without `-md`.
 ///
 /// `variable`: its index in `variableNames`.
 #[must_use]

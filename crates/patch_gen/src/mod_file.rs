@@ -102,7 +102,7 @@ pub struct Item {
     pub event: Option<String>,
     /// In `Animations\<namespace>\`.
     pub file: Option<String>,
-    /// Any path instead of `file`, as the game has it: `Animations\mt_idle.hkx`. Not for `fnis`.
+    /// Any path instead of `file`, as the game has it: `Animations\mt_idle.hkx`. For `fnis` it must be in `Animations`.
     pub path: Option<String>,
     #[serde(default)]
     pub steps: Vec<StepDef>,

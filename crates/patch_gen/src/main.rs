@@ -59,7 +59,7 @@ Keys of an animation:
   actors           [default: character]. Of a pair: the second actor, the first is a human
   event            starts it. Of a pair: `pa_<event>` for the first actor
   file             in `Animations\<namespace>\`; or instead
-  path             any path, e.g. "Animations\\mt_idle.hkx" (not for fnis)
+  path             any path, e.g. "Animations\\mt_idle.hkx" (fnis: in Animations)
   steps            instead of event and file, for more than one: [{ "event", "file" }]
   duration         in seconds [default: that of the file in `source`]
   sends            events that the animation sends: [{ "event", "time", "payload" }].

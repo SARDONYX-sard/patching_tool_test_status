@@ -14,7 +14,7 @@ use behavior_patch::{
     fnis::{self, Animation, Entry, Step, What},
 };
 
-use crate::kind::{ANIM_OBJECT, ANIM_VAR, Kind, TRIGGER_SOUND, TRIGGERS, alternate, flyer};
+use crate::kind::{ANIM_OBJECT, ANIM_VAR, KNOWN, Kind, TRIGGER_SOUND, TRIGGERS, alternate, flyer};
 
 /// A format of patches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -210,7 +210,7 @@ impl Case {
     #[must_use]
     pub fn clip_name(&self) -> String {
         match self.format {
-            Format::Fnis => fnis::clip_name(&self.anim_folder(), &self.anim_file()),
+            Format::Fnis => fnis::clip_name(&self.anim_folder(), &self.step_file(0)),
             _ => format!("{}_Clip", self.start_event()),
         }
     }
@@ -248,6 +248,8 @@ impl Case {
     pub fn step_file(&self, step: usize) -> String {
         match self.kind.steps() {
             _ if self.kind == Kind::Aa => format!("{}{step}_{}", alternate::PREFIX, alternate::REPLACES),
+            _ if self.kind == Kind::Known => format!("..\\{}", KNOWN.path),
+            _ if self.kind == Kind::Sub => format!("sub\\{}", self.anim_file()),
             0 | 1 => self.anim_file(),
             _ => {
                 format!("ptsf_{}_{}{}.hkx", self.format.tag().to_lowercase(), self.kind.name(), step.saturating_add(1))
@@ -259,6 +261,9 @@ impl Case {
     /// Nemesis patches for these creatures do: they add states, not animations.
     #[must_use]
     pub fn game_animation(&self) -> Option<GameAnimation> {
+        if self.kind == Kind::Known {
+            return Some(KNOWN);
+        }
         let is_nemesis = matches!(self.format, Format::Nemesis | Format::PandoraNemesis);
         let files = self.species.files;
         let applies = is_nemesis && !self.kind.is_paired() && !files.nemesis_knows_characters;
@@ -276,7 +281,7 @@ impl Case {
         if let Some(animation) = self.game_animation() {
             return format!("Animations\\{}", animation.path);
         }
-        fnis::animation_path(&self.anim_folder(), &self.anim_file())
+        fnis::animation_path(&self.anim_folder(), &self.step_file(0))
     }
 
     /// For people: `character / Nemesis / b`, `character / Nemesis / b (broken: no transition)`.
@@ -359,7 +364,7 @@ impl Case {
             clip: self.clip_name(),
             sends: self.sends(),
             motion: self.motion_data(),
-            object: self.kind.object().map(str::to_owned),
+            object: self.kind.object(0).map(str::to_owned),
             has_transition: self.broken != Some(Broken::NoTransition),
             // `NoTransition` plays the animation of its format, which that format registers.
             registers: self.broken.is_none() && self.game_animation().is_none(),
@@ -374,13 +379,18 @@ impl Case {
             Some(kind) => What::Animation(Animation {
                 kind,
                 steps: (0..self.kind.steps())
-                    .map(|step| Step { event: self.step_event(step), file: self.step_file(step) })
+                    .map(|step| Step {
+                        event: self.step_event(step),
+                        file: self.step_file(step),
+                        object: self.kind.object(step).map(str::to_owned),
+                    })
                     .collect(),
                 duration: DURATION,
                 sends: if self.kind.has_done_trigger() { self.sends() } else { Vec::new() },
                 motion: self.motion_data(),
                 z_angles: self.kind == Kind::RdZ,
-                object: self.kind.object().map(str::to_owned),
+                known: self.kind == Kind::Known,
+                in_archive: self.kind == Kind::Bsa,
             }),
             None if self.kind == Kind::Aa => What::Alternate {
                 prefix: alternate::PREFIX.to_owned(),
@@ -635,6 +645,12 @@ mod tests {
 
         let fnis = Case { format: Format::Fnis, broken: Some(Broken::NoFile), ..case };
         assert_eq!(fnis.anim_game_path(), "Animations\\PTSFX3\\ptsf_missing_b.hkx");
+
+        let known = Case { format: Format::Fnis, kind: Kind::Known, ..case };
+        assert_eq!(known.step_file(0), "..\\IdleWave.hkx");
+        let sub = Case { format: Format::Fnis, kind: Kind::Sub, ..case };
+        assert_eq!(sub.clip_name(), "PTSF_sub\\ptsf_fnis_sub");
+        assert_eq!(sub.anim_game_path(), "Animations\\PTSF\\sub\\ptsf_fnis_sub.hkx");
 
         let pair = Case { species: &TROLL, format: Format::Fnis, kind: Kind::Km, broken: None };
         assert_eq!(pair.start_event(), "PTSF_Fnis_troll_km");

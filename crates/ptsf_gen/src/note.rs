@@ -93,10 +93,24 @@ fn of_kind(case: &Case) -> Vec<&'static str> {
             "AnimObjLoad, AnimObjDraw are triggers with a payload: the dagger comes and goes while it plays.",
         ],
         Kind::Ofa => vec!["FNIS drops the triggers of an offset arm: only a person can tell."],
-        Kind::Fu | Kind::Fuo => {
-            vec!["The Idles of the plugin have the events. Without a furniture nothing would play."]
-        }
-        Kind::Ch => vec!["Sent while sitting. IdleStop ends it."],
+        Kind::Sub => vec![
+            "The file is in a folder of the mod, and so is the clip: PTSF_sub\\ptsf_fnis_sub. If the arm moves but the actor stays, the patcher wrote the name without the folder.",
+            NOT_NEMESIS,
+            NOT_PANDORA,
+        ],
+        Kind::Known => vec!["-k: the game has the animation already. The patcher must not look for it in the mod."],
+        Kind::Bsa => vec![
+            "-bsa only tells FNIS not to look for the file. If the events come but nothing moves, the patcher left it out of animationNames, as only -k should.",
+        ],
+        Kind::Fu => vec![
+            "The Idles of the plugin have the events. Without a furniture nothing would play.",
+            "Each animation shows its own object, and takes it away. Hands empty while the arms are up: NG.",
+        ],
+        Kind::Fuo => vec![
+            "The Idles of the plugin have the events. Without a furniture nothing would play.",
+            "The second and the third animation have the same object, so it stays in between, and goes at the end.",
+        ],
+        Kind::Ch => vec!["Sent while sitting. After the first animation the others come by chance. IdleStop ends it."],
         Kind::Pa | Kind::Km => vec![
             "An Idle with pa_EVENT starts it; the game sends EVENT to the target.",
             "Both actors need the file in an animation set (animationsetdatasinglefile): else they only stand or fall.",

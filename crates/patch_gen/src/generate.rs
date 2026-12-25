@@ -186,6 +186,12 @@ impl Generator {
             .motion
             .iter()
             .flat_map(|motion| motion.moves.iter().map(|one| one.time).chain(motion.turns.iter().map(|one| one.time)));
+        let rises = |times: Vec<f32>| times.is_sorted_by(|a, b| a < b);
+        if let Some(motion) = &item.motion {
+            let in_order = rises(motion.moves.iter().map(|one| one.time).collect())
+                && rises(motion.turns.iter().map(|one| one.time).collect());
+            check(in_order, "`motion`: each `time` must be later than the one before");
+        }
         let duration = item.duration.unwrap_or(f32::MAX);
         check(duration > 0.0, "`duration`: must be more than 0");
         check(
@@ -194,7 +200,10 @@ impl Generator {
         );
 
         if is_fnis {
-            check(item.path.is_none(), &in_format("`path`: FNIS plays files of its own folder"));
+            check(
+                item.path.as_deref().is_none_or(|path| list_file(path).is_some()),
+                &in_format("`path`: FNIS plays only files in `Animations`"),
+            );
             check(item.sends.iter().all(|sent| sent.payload.is_none()), &in_format("`payload`: an FNIS list has none"));
         } else {
             check(is_play || is_pair, &in_format("this type is only in FNIS"));
@@ -294,15 +303,22 @@ impl Generator {
         // Only the lines of pairs have it.
         let is_pair = matches!(kind, ListKind::Paired | ListKind::KillMove);
         let duration = if is_pair { self.duration(item, actor)? } else { item.duration.unwrap_or_default() };
-        let steps = steps_of(item).into_iter().map(|StepDef { event, file }| Step { event, file }).collect();
+        let steps = steps_of(item).into_iter().enumerate();
+        let steps = steps.map(|(index, StepDef { event, file })| Step {
+            event,
+            file: item.path.as_deref().and_then(list_file).unwrap_or(file),
+            // Of a chair, only the first animation has it.
+            object: item.object.clone().filter(|_| index == 0),
+        });
         Ok(Animation {
             kind,
-            steps,
+            steps: steps.collect(),
             duration,
             sends: item.sends.iter().map(SentDef::to_sent).collect(),
             motion: item.motion.as_ref().map(MotionDef::to_motion),
             z_angles: false,
-            object: item.object.clone(),
+            known: !item.register,
+            in_archive: false,
         })
     }
 
@@ -440,6 +456,14 @@ fn steps_of(item: &Item) -> Vec<StepDef> {
     }
 }
 
+/// A path of the game as a line of a list has it, from the folder of the mod: `Animations\mt_idle.hkx` ->
+/// `..\mt_idle.hkx`.
+fn list_file(path: &str) -> Option<String> {
+    let path = path.replace('/', "\\");
+    let (folder, file) = path.split_once('\\')?;
+    folder.eq_ignore_ascii_case("animations").then(|| format!("..\\{file}"))
+}
+
 /// Can it be a word in a line of an FNIS list, in XML, and in the name of a file?
 fn is_token(text: &str) -> bool {
     !text.is_empty() && text.chars().all(|c| c.is_ascii_graphic() && !r#"<>&"',/\:*?|$#"#.contains(c))
@@ -503,11 +527,26 @@ mod tests {
         let error =
             error_of(r#"["nemesis"]"#, r#"{ "actors": ["troll"], "event": "A", "file": "a.hkx", "duration": 1 }"#);
         assert!(error.contains("Nemesis cannot add animations to `troll`"), "{error}");
-        let error = error_of(r#"["fnis"]"#, r#"{ "event": "A", "path": "Animations\\a.hkx", "duration": 1 }"#);
-        assert!(error.contains("FNIS plays files of its own folder"), "{error}");
+        let error = error_of(r#"["fnis"]"#, r#"{ "event": "A", "path": "Other\\a.hkx", "duration": 1 }"#);
+        assert!(error.contains("FNIS plays only files in `Animations`"), "{error}");
+        let motion = r#"{ "event": "A", "file": "a.hkx", "motion": { "turns": [{ "time": 2, "degrees": 9 }, { "time": 1, "degrees": 0 }] } }"#;
+        assert!(error_of(r#"["fnis"]"#, motion).contains("must be later"));
         // Unless the animation is not for this format.
         let json = r#"{ "type": "paired", "event": "A", "file": "a.hkx", "duration": 1, "formats": ["fnis"] }"#;
         assert_eq!(error_of(r#"["fnis", "pandora"]"#, json), "");
+    }
+
+    #[test]
+    fn a_list_plays_an_animation_of_the_game() {
+        let json = r#"{ "name": "A", "code": "mymod", "formats": ["fnis"], "animations": [
+            { "event": "Wave", "path": "Animations\\IdleWave.hkx", "register": false },
+            { "event": "Other", "path": "animations/Their/a.hkx" }
+        ] }"#;
+        let files = read(json).unwrap().output(Format::Fnis, None).unwrap().files;
+        let list = &files["meshes/actors/character/animations/mymod/FNIS_mymod_List.txt"];
+        let list = String::from_utf8_lossy(list);
+        assert!(list.contains("b -a,k Wave ..\\IdleWave.hkx\n"), "{list}");
+        assert!(list.contains("b -a Other ..\\Their\\a.hkx\n"), "{list}");
     }
 
     /// Needs the game; without it, it does nothing.

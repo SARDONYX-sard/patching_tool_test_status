@@ -46,7 +46,7 @@ installed game is found by itself; else give its folder with `--skyrim`.
 
 | Format | Read by | Cannot have |
 |---|---|---|
-| `fnis` | FNIS, Nemesis (humans), Pandora, d-merge. Pairs of creatures: d-merge | a `path` outside of the folder of the mod |
+| `fnis` | FNIS, Nemesis (humans), Pandora, d-merge. Pairs of creatures: d-merge | a `path` outside of `Animations` |
 | `nemesis` | Nemesis, Pandora, d-merge | new animations of most creatures; what only FNIS has |
 | `pandora_nemesis` | Pandora, d-merge | the same |
 | `nemesis_ext` | d-merge | what only FNIS has |
@@ -70,7 +70,7 @@ It is made for these versions; others may give other results:
 | FNIS | Behavior SE 7.6 |
 | Nemesis | v0.84-beta |
 | Pandora | preview-dd1fc50 |
-| d-merge | v3.0.0-beta.0 |
+| d-merge | later than v3.0.0-beta.1: some FNIS tests (`fu`, `fuo`, `ch`, ...) need fixes that this version does not have |
 
 A patcher that stops at one patch patches nothing at all. So the parts `fnis` and `nemesis` have only what every patcher
 that reads them can read, and what stops one of them is an option of its own in the installer, which it greys out:

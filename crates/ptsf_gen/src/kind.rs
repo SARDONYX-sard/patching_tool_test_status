@@ -8,6 +8,9 @@
 //! s, so    2      yes (a sequence)        -                           event of the first
 //! o        1      yes (with AnimObject)   -                           event
 //! t        1      yes (as b)              -                           event; all its triggers must come in order
+//! sub      1      yes (as b)              animation data              event: as md, its file is in a folder of the mod
+//! k        -      yes (as b)              -                           event: `-k`, plays an animation of the game
+//! bsa      1      yes (as b)              -                           event: `-bsa`, must be registered as others are
 //! ofa      1      -                       mt_behavior                 looked at only: FNIS drops `-T` of it
 //! fu, fuo  3      -                       mt_behavior (furniture)     by a furniture of its own (Idles with the
 //!                                                                     events), that the actor uses
@@ -26,7 +29,7 @@ use behavior_patch::{
     fnis::ListKind,
 };
 
-use crate::spec::{Format, Species};
+use crate::spec::{Format, GameAnimation, Species};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
@@ -42,6 +45,12 @@ pub enum Kind {
     O,
     /// `b` with more than one trigger: events in order, a sound, and an `AnimObject` by the payloads of triggers.
     T,
+    /// `b` with `MD` lines, whose file is `sub\...`: the name of the clip has the folder too.
+    Sub,
+    /// `b -k` with a file outside of the folder of the mod: [`KNOWN`].
+    Known,
+    /// `b -bsa`: only says that the file is in an archive.
+    Bsa,
     Ofa,
     Fu,
     Fuo,
@@ -78,8 +87,13 @@ pub enum Test {
 
 /// The `AnimObject` that `o` shows: a dagger of the game, in the right hand.
 pub const ANIM_OBJECT: &str = "AnimObjectIronDagger";
-/// The `AnimObject` that `ch` shows, to eat.
+/// The `AnimObject` that `ch` shows, to eat, and the last step of `fu`.
 pub const FOOD: &str = "AnimObjectBread";
+/// The `AnimObject` of the second step of `fu`, and of the second and third of `fuo`.
+pub const TANKARD: &str = "AnimObjectTankard";
+/// What `k` plays: every human has it, and no other test looks like it.
+pub const KNOWN: GameAnimation =
+    GameAnimation { path: "IdleWave.hkx", duration: 2.033_333, motion: "waves with a hand" };
 /// The events that `t` sends before the done event, and when. Then the sound, which the game knows by its name.
 pub const TRIGGERS: [(&str, f32); 2] = [("_t1", 0.5), ("_t2", 1.5)];
 pub const TRIGGER_SOUND: (&str, f32) = ("SoundPlay.NPCHumanBlacksmithHammer", 1.0);
@@ -113,7 +127,7 @@ pub mod alternate {
 }
 
 impl Kind {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 21] = [
         Self::B,
         Self::Md,
         Self::Rd,
@@ -122,6 +136,9 @@ impl Kind {
         Self::So,
         Self::O,
         Self::T,
+        Self::Sub,
+        Self::Known,
+        Self::Bsa,
         Self::Ofa,
         Self::Fu,
         Self::Fuo,
@@ -146,6 +163,9 @@ impl Kind {
             Self::So => "so",
             Self::O => "o",
             Self::T => "t",
+            Self::Sub => "sub",
+            Self::Known => "k",
+            Self::Bsa => "bsa",
             Self::Ofa => "ofa",
             Self::Fu => "fu",
             Self::Fuo => "fuo",
@@ -163,7 +183,15 @@ impl Kind {
     #[must_use]
     pub const fn list_kind(self) -> Option<ListKind> {
         Some(match self {
-            Self::B | Self::Md | Self::Rd | Self::RdZ | Self::T | Self::FlyerB => ListKind::Basic,
+            Self::B
+            | Self::Md
+            | Self::Rd
+            | Self::RdZ
+            | Self::T
+            | Self::Sub
+            | Self::Known
+            | Self::Bsa
+            | Self::FlyerB => ListKind::Basic,
             Self::S | Self::FlyerS => ListKind::Sequence,
             Self::So => ListKind::SequenceObject,
             Self::O => ListKind::Object,
@@ -177,12 +205,15 @@ impl Kind {
         })
     }
 
-    /// The `AnimObject` of the animation.
+    /// The `AnimObject` of a step.
+    ///
+    /// Nobody holds anything while sitting down, so that the objects of the later steps are seen to come.
     #[must_use]
-    pub const fn object(self) -> Option<&'static str> {
-        match self {
-            Self::O => Some(ANIM_OBJECT),
-            Self::Ch => Some(FOOD),
+    pub const fn object(self, step: usize) -> Option<&'static str> {
+        match (self, step) {
+            (Self::O, _) => Some(ANIM_OBJECT),
+            (Self::Ch, 0) | (Self::Fu, 2) => Some(FOOD),
+            (Self::Fu, 1) | (Self::Fuo, 1 | 2) => Some(TANKARD),
             _ => None,
         }
     }
@@ -194,7 +225,7 @@ impl Kind {
     pub fn motion_data(self) -> Option<Motion> {
         const STAY: (f32, [f32; 3]) = (3.0, [0.0; 3]);
         match self {
-            Self::Md => {
+            Self::Md | Self::Sub => {
                 Some(Motion { moves: vec![(1.25, [0.0, 60.0, 0.0]), (2.5, [0.0; 3]), STAY], turns: vec![(3.0, 0.0)] })
             }
             Self::Rd | Self::RdZ => {
@@ -218,6 +249,9 @@ impl Kind {
             | Self::RdZ
             | Self::O
             | Self::T
+            | Self::Sub
+            | Self::Known
+            | Self::Bsa
             | Self::Ofa
             | Self::Pa
             | Self::Km
@@ -265,17 +299,25 @@ impl Kind {
     #[must_use]
     pub const fn motion(self) -> &'static str {
         match self {
-            Self::B => "right arm up",
+            Self::B | Self::Bsa => "right arm up",
+            Self::Known => KNOWN.motion,
             Self::FlyerB => "right arm up, moves forward and back, and turns by 90 degrees and back",
-            Self::Md => "right arm up, moves forward and back",
+            Self::Md | Self::Sub => "right arm up, moves forward and back",
             Self::Rd | Self::RdZ => "right arm up, turns by 90 degrees and back",
             Self::S | Self::So => "right arm forward, then up",
             Self::FlyerS => "right arm forward, then up; each time moves forward and back, and turns and back",
             Self::O => "right arm forward, with a dagger",
             Self::T => "right arm up, with the sound of a hammer",
             Self::Ofa => "right arm forward (offset arm)",
-            Self::Fu | Self::Fuo => "sits down on the chair, both arms up, gets up",
-            Self::Ch => "sitting on the chair, eats bread with the right hand",
+            Self::Fu => {
+                "sits down on the chair with empty hands, both arms up with a tankard, gets up with bread, empty hands"
+            }
+            Self::Fuo => {
+                "sits down on the chair with empty hands, both arms up with a tankard, gets up with it, empty hands"
+            }
+            Self::Ch => {
+                "sitting on the chair, eats bread once; then in any order: eats twice, left arm up, both arms to the sides"
+            }
             Self::Pa => "both turn once around themselves with raised arms, as in a dance",
             Self::Km => "the human strikes forward, the other falls over and stays down",
             Self::AnimVar => "nothing: the variable is read",

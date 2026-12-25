@@ -149,6 +149,7 @@ fn add_animations(files: &GameFiles, cases: &[Case], parts: &mut BTreeMap<&str, 
             case_animations(case, skeleton, human).map_err(|error| format!("{}: {error}", case.label()))?;
         let part = parts.entry(part_of(case)).or_default();
         for (file, bytes) in animations {
+            let file = file.replace('\\', "/");
             // The human of a pair has the same file.
             if case.is_creature_pair() {
                 let folder = spec::CHARACTER.files.folder;
@@ -345,7 +346,7 @@ fn cases_table(cases: &[Case]) -> String {
                 |animation| format!("Animations\\{}", animation.path),
             ),
             case.kind.has_done_trigger().to_string(),
-            case.kind.object().unwrap_or_default().to_owned(),
+            (0..case.kind.steps()).map(|step| case.kind.object(step).unwrap_or_default()).collect::<Vec<_>>().join(";"),
             case.trigger_events().join(";"),
         ];
         out.push_str(&row.join("\t"));

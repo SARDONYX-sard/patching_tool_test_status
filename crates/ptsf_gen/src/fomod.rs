@@ -30,7 +30,7 @@ struct Part {
 const PATCHERS: [(&str, &str, &str); 4] = [
     (
         "dmerge",
-        "d-merge (v3.0.0-beta.0)",
+        "d-merge (later than v3.0.0-beta.1)",
         "Reads FNIS lists (also of creatures), Nemesis patches, and the Pandora syntax of animation data (not that of animation sets).",
     ),
     (
