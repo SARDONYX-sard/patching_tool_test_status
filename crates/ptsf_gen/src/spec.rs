@@ -231,6 +231,8 @@ impl Case {
             (Format::Fnis, None) if self.is_creature_pair() => "PTSFCP".to_owned(),
             // A definition of another sort than those of the other kinds, as the mods with it have it.
             (Format::Fnis, _) if self.kind == Kind::Aa => "PTSFAA".to_owned(),
+            // Nemesis stops at it, so it is a mod of its own.
+            (Format::Fnis, _) if self.kind == Kind::RdZ => "PTSFRZ".to_owned(),
             (Format::Fnis, _) if self.kind.is_flyer() => flyer::NAMESPACE.to_owned(),
             (Format::Fnis, _) => "PTSF".to_owned(),
             (format, _) => format!("PTSF{}", format.tag()),
@@ -383,6 +385,7 @@ impl Case {
                 duration: DURATION,
                 sends: if self.kind.has_done_trigger() { self.sends() } else { Vec::new() },
                 motion: self.motion_data(),
+                z_angles: self.kind == Kind::RdZ,
                 object: self.kind.object().map(str::to_owned),
             }),
             None if self.kind == Kind::Aa => What::Alternate {

@@ -4,6 +4,7 @@
 //! kind     files  in the FNIS behavior   made by the patcher         how it is started in game
 //! b        1      yes                     -                           event
 //! md, rd   1      yes (as b)              animation data              event: moves / turns, and back again
+//! rd_z     1      yes (as b)              animation data              event: the same as rd, but the angles in degrees
 //! s, so    2      yes (a sequence)        -                           event of the first
 //! o        1      yes (with AnimObject)   -                           event
 //! t        1      yes (as b)              -                           event; all its triggers must come in order
@@ -34,6 +35,8 @@ pub enum Kind {
     Md,
     /// `b` with `RD` lines: the animation data turns the actor.
     Rd,
+    /// [`Self::Rd`] with `RD <time> <degrees>`. Nemesis stops at it.
+    RdZ,
     S,
     So,
     O,
@@ -85,8 +88,9 @@ pub const ANIM_VAR: (&str, i32) = ("PTSF_FnisVar", 7);
 
 /// The namespace and events of the mod FNIS Flyer, as its list has them. Nothing else of that mod is used.
 ///
-/// A patcher must treat the namespace in a way of its own (the "event hack"): the event of a `b` goes into the master
-/// with the namespace in front, though the list, the behavior and the scripts of the mod have it without.
+/// d-merge treats the namespace in a way of its own (the "event hack"): the event of a `b` goes into the master with
+/// the namespace in front. The list, the scripts and the events of the behavior of that mod have it without; its
+/// clips have it in front, as those of all FNIS mods. Whether the event of the list still starts it, this tests.
 pub mod flyer {
     pub const NAMESPACE: &str = "FNISFlyer";
     /// Its only `b`.
@@ -109,10 +113,11 @@ pub mod alternate {
 }
 
 impl Kind {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::B,
         Self::Md,
         Self::Rd,
+        Self::RdZ,
         Self::S,
         Self::So,
         Self::O,
@@ -136,6 +141,7 @@ impl Kind {
             Self::B => "b",
             Self::Md => "md",
             Self::Rd => "rd",
+            Self::RdZ => "rd_z",
             Self::S => "s",
             Self::So => "so",
             Self::O => "o",
@@ -157,7 +163,7 @@ impl Kind {
     #[must_use]
     pub const fn list_kind(self) -> Option<ListKind> {
         Some(match self {
-            Self::B | Self::Md | Self::Rd | Self::T | Self::FlyerB => ListKind::Basic,
+            Self::B | Self::Md | Self::Rd | Self::RdZ | Self::T | Self::FlyerB => ListKind::Basic,
             Self::S | Self::FlyerS => ListKind::Sequence,
             Self::So => ListKind::SequenceObject,
             Self::O => ListKind::Object,
@@ -191,7 +197,9 @@ impl Kind {
             Self::Md => {
                 Some(Motion { moves: vec![(1.25, [0.0, 60.0, 0.0]), (2.5, [0.0; 3]), STAY], turns: vec![(3.0, 0.0)] })
             }
-            Self::Rd => Some(Motion { moves: vec![STAY], turns: vec![(1.25, 90.0), (2.5, 0.0), (3.0, 0.0)] }),
+            Self::Rd | Self::RdZ => {
+                Some(Motion { moves: vec![STAY], turns: vec![(1.25, 90.0), (2.5, 0.0), (3.0, 0.0)] })
+            }
             _ => None,
         }
     }
@@ -200,7 +208,16 @@ impl Kind {
     #[must_use]
     pub const fn steps(self) -> usize {
         match self {
-            Self::B | Self::Md | Self::Rd | Self::O | Self::T | Self::Ofa | Self::Pa | Self::Km | Self::FlyerB => 1,
+            Self::B
+            | Self::Md
+            | Self::Rd
+            | Self::RdZ
+            | Self::O
+            | Self::T
+            | Self::Ofa
+            | Self::Pa
+            | Self::Km
+            | Self::FlyerB => 1,
             Self::S | Self::So | Self::FlyerS => 2,
             Self::Aa => alternate::SLOTS.len(),
             Self::Fu | Self::Fuo => 3,
@@ -246,7 +263,7 @@ impl Kind {
         match self {
             Self::B | Self::FlyerB => "right arm up",
             Self::Md => "right arm up, moves forward and back",
-            Self::Rd => "right arm up, turns by 90 degrees and back",
+            Self::Rd | Self::RdZ => "right arm up, turns by 90 degrees and back",
             Self::S | Self::So | Self::FlyerS => "right arm forward, then up",
             Self::O => "right arm forward, with a dagger",
             Self::T => "right arm up, with the sound of a hammer",

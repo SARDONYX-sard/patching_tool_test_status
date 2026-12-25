@@ -51,7 +51,11 @@ pub struct ModInfo<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Syntax {
     Nemesis,
-    /// That of Pandora, which d-merge reads too. Nemesis stops at it (ERR 2004).
+    /// That of Pandora for the animation data, which d-merge reads too. Nemesis stops at it (ERR 2004).
+    ///
+    /// The animation sets stay in that of Nemesis. Pandora has one of its own for them too, a list of
+    /// files for all sets of a project (`animationsetdatasinglefile/DefaultMale.txt`) or for one
+    /// (`DefaultMale/<set>.txt`), but d-merge does not read it.
     Pandora,
     /// Only d-merge reads it. A behavior or character file has its path, so that any can be patched: see
     /// [`ActorFiles::nemesis_knows_characters`].
@@ -582,8 +586,7 @@ fn motion_lines(motion: &Motion) -> String {
     }
     let _ = writeln!(out, "{}", motion.turns.len());
     for (time, degrees) in &motion.turns {
-        let (sin, cos) = (degrees.to_radians() / 2.0).sin_cos();
-        let _ = writeln!(out, "{time} 0 0 {sin} {cos}");
+        let _ = writeln!(out, "{time} {}", crate::quaternion(*degrees));
     }
     out
 }

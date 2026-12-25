@@ -26,24 +26,41 @@ struct Part {
     recommended: bool,
 }
 
+/// `(flag, name with the version, description)`. The versions that the tests are made for: others may differ.
 const PATCHERS: [(&str, &str, &str); 4] = [
     (
         "dmerge",
-        "d-merge",
-        "Reads FNIS lists (also of creatures), Nemesis patches and the Pandora syntax of Nemesis patches.",
+        "d-merge (v3.0.0-beta.0)",
+        "Reads FNIS lists (also of creatures), Nemesis patches, and the Pandora syntax of animation data (not that of animation sets).",
     ),
-    ("nemesis", "Nemesis", "Reads Nemesis patches and FNIS lists of humans. Stops at the Pandora syntax (ERR 2004)."),
-    ("pandora", "Pandora", "Reads FNIS lists, Nemesis patches, their Pandora syntax, and Pandora patches."),
-    ("fnis", "FNIS", "Reads FNIS lists only."),
+    (
+        "nemesis",
+        "Nemesis (v0.84-beta)",
+        "Reads Nemesis patches and FNIS lists of humans. Stops at the Pandora syntax (ERR 2004) and at RD lines with degrees (ERR 1088).",
+    ),
+    (
+        "pandora",
+        "Pandora (preview-1f26bbc)",
+        "Reads FNIS lists, Nemesis patches, their Pandora syntax, and Pandora patches.",
+    ),
+    ("fnis", "FNIS (Behavior SE 7.6)", "Reads FNIS lists only."),
 ];
 
-const PARTS: [Part; 9] = [
+const PARTS: [Part; 10] = [
     Part {
         folder: "fnis",
         name: "FNIS",
         description: "FNIS lists of all kinds (b, s, so, o, ofa, fu, fuo, ch, pa, km, AnimVar, the MD and RD lines, and alternate animations) for humans; b, s, MD and RD for creatures. Most animations raise the right arm, or the head. With d-merge, the alternate animations need Open Animation Replacer and Dyn FNIS AA Functions.",
         read_by: &["dmerge", "nemesis", "pandora", "fnis"],
         breaks: &[],
+        recommended: true,
+    },
+    Part {
+        folder: "fnis_rd_z",
+        name: "FNIS RD in degrees",
+        description: "An FNIS list whose RD lines have one number, the angle in degrees, where those of the part FNIS have a quaternion. The actor must turn in the same way. Nemesis stops at it with ERR 1088, and patches nothing then.",
+        read_by: &["dmerge", "pandora", "fnis"],
+        breaks: &["nemesis"],
         recommended: true,
     },
     Part {
@@ -240,6 +257,20 @@ fn type_descriptor(part: &Part) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The parts that are there for every patcher must not stop any of them: else nothing at all can be tested.
+    #[test]
+    fn the_parts_for_all_patchers_break_none() {
+        for part in PARTS.iter().filter(|part| part.recommended && part.breaks.is_empty()) {
+            assert!(!matches!(part.folder, "pns" | "fnis_rd_z" | "creature_paired"), "{}", part.folder);
+        }
+        let config = module_config();
+        for name in ["Pandora Nemesis syntax", "FNIS RD in degrees"] {
+            let part = config.split(&format!("<plugin name=\"{name}\">")).nth(1).unwrap();
+            let part = part.split("</plugin>").next().unwrap();
+            assert!(part.contains("NotUsable"), "{name}");
+        }
+    }
 
     #[test]
     fn pandora_nemesis_syntax_is_not_usable_with_nemesis() {

@@ -80,6 +80,12 @@ pub struct Motion {
     pub turns: Vec<(f32, f32)>,
 }
 
+/// `x y z w` of a turn around the vertical axis, as the animation data and `RD` lines have it.
+fn quaternion(degrees: f32) -> String {
+    let (sin, cos) = (degrees.to_radians() / 2.0).sin_cos();
+    format!("0 0 {sin} {cos}")
+}
+
 /// Something that a mod adds to the graph of the game.
 #[derive(Debug, Clone)]
 pub enum Addition {

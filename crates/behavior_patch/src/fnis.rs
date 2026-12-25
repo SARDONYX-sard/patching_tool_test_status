@@ -118,6 +118,9 @@ pub struct Animation {
     pub sends: Vec<Sent>,
     /// `MD` and `RD`
     pub motion: Option<Motion>,
+    /// Writes `RD <time> <degrees>`, not `RD <time> <x> <y> <z> <w>`. The same for FNIS, but Nemesis stops at it
+    /// (ERR 1088), and patches nothing then.
+    pub z_angles: bool,
     /// An `AnimObject` of the game or of a plugin: in each step of `o`, in the first one of `ch`.
     pub object: Option<String>,
 }
@@ -233,7 +236,11 @@ pub fn lines(what: &What) -> Vec<String> {
     });
     let motion = animation.motion.iter().flat_map(|motion| {
         let moves = motion.moves.iter().map(|(time, [x, y, z])| format!("MD {time:.2} {x} {y} {z}"));
-        moves.chain(motion.turns.iter().map(|(time, degrees)| format!("RD {time:.2} {degrees}")))
+        let turns = motion.turns.iter().map(|(time, degrees)| {
+            let turn = if animation.z_angles { degrees.to_string() } else { crate::quaternion(*degrees) };
+            format!("RD {time:.2} {turn}")
+        });
+        moves.chain(turns)
     });
     steps.chain(motion).collect()
 }
@@ -525,6 +532,7 @@ mod tests {
             duration: 3.0,
             sends: vec![Sent::new("Wave_done", 2.7)],
             motion: None,
+            z_angles: false,
             object: None,
         }
     }
@@ -552,9 +560,10 @@ mod tests {
         );
         let motion = Some(Motion { moves: vec![(1.25, [0.0, 60.0, 0.0])], turns: vec![(3.0, 90.0)] });
         assert_eq!(
-            lines_of(Animation { motion, ..animation(ListKind::Basic, 1) }),
-            ["b -a,TWave_done/2.70 Wave wave.hkx", "MD 1.25 0 60 0", "RD 3.00 90"]
+            lines_of(Animation { motion: motion.clone(), ..animation(ListKind::Basic, 1) }),
+            ["b -a,TWave_done/2.70 Wave wave.hkx", "MD 1.25 0 60 0", "RD 3.00 0 0 0.70710677 0.70710677"]
         );
+        assert_eq!(lines_of(Animation { motion, z_angles: true, ..animation(ListKind::Basic, 1) })[2], "RD 3.00 90");
         let variable = What::Variable { name: "MyVar".into(), value: 7 };
         assert_eq!(lines(&variable), ["AnimVar MyVar INT32 7"]);
         let alternate = What::Alternate { prefix: "abc".into(), groups: vec![("_mtidle".into(), 2)] };

@@ -301,6 +301,7 @@ impl Generator {
             duration,
             sends: item.sends.iter().map(SentDef::to_sent).collect(),
             motion: item.motion.as_ref().map(MotionDef::to_motion),
+            z_angles: false,
             object: item.object.clone(),
         })
     }
@@ -488,7 +489,10 @@ mod tests {
         assert!(human.contains("km -a,D4.0 MyKill kill.hkx\n"), "{human}");
         assert!(human.contains("s -a MyDance1 dance1.hkx\n+ -a MyDance2 dance2.hkx\n"), "{human}");
         let troll = list("meshes/actors/troll/animations/MyMod/FNIS_MyMod_troll_List.txt");
-        assert!(troll.contains("b -a MyRoar roar.hkx\nMD 3.00 0 120 0\nRD 3.00 90\n"), "{troll}");
+        assert!(
+            troll.contains("b -a MyRoar roar.hkx\nMD 3.00 0 120 0\nRD 3.00 0 0 0.70710677 0.70710677\n"),
+            "{troll}"
+        );
         assert!(output.files.contains_key("meshes/actors/troll/behaviors/FNIS_MyMod_troll_Behavior.hkx"));
     }
 

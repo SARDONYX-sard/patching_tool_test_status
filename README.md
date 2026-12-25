@@ -46,11 +46,14 @@ installed game is found by itself; else give its folder with `--skyrim`.
 
 | Format | Read by | Cannot have |
 |---|---|---|
-| `fnis` | FNIS, Pandora, d-merge. Pairs of creatures: d-merge | a `path` outside of the folder of the mod |
+| `fnis` | FNIS, Nemesis (humans), Pandora, d-merge. Pairs of creatures: d-merge | a `path` outside of the folder of the mod |
 | `nemesis` | Nemesis, Pandora, d-merge | new animations of most creatures; what only FNIS has |
 | `pandora_nemesis` | Pandora, d-merge | the same |
 | `nemesis_ext` | d-merge | what only FNIS has |
 | `pandora` | Pandora | animations of two actors, `motion`; what only FNIS has |
+
+`pandora_nemesis` has only the animation data in Pandora's syntax. The animation sets are in that of Nemesis: Pandora's own
+(`animationsetdatasinglefile/DefaultMale.txt`, files for all sets of a project) is not written, as d-merge does not read it.
 
 ## The test mod
 
@@ -59,6 +62,24 @@ Needs Windows, Skyrim SE with the Creation Kit (for its Papyrus compiler; unpack
 ```sh
 cargo dist   # writes dist/, an fomod: zip it, and install it with a mod manager. `cargo dist --help` has options
 ```
+
+It is made for these versions; others may give other results:
+
+| Patcher | Version |
+|---|---|
+| FNIS | Behavior SE 7.6 |
+| Nemesis | v0.84-beta |
+| Pandora | preview-1f26bbc |
+| d-merge | v3.0.0-beta.0 |
+
+A patcher that stops at one patch patches nothing at all. So the parts `fnis` and `nemesis` have only what every patcher
+that reads them can read, and what stops one of them is an option of its own in the installer, which it greys out:
+
+| Option | Stops |
+|---|---|
+| Pandora Nemesis syntax | Nemesis (ERR 2004) |
+| FNIS RD in degrees (`RD 1.25 90`) | Nemesis (ERR 1088) |
+| Creature pa and km | FNIS |
 
 ## The library
 

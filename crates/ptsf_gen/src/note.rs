@@ -58,6 +58,10 @@ fn of_kind(case: &Case) -> Vec<&'static str> {
         Kind::Rd => {
             vec!["RD is in the same data as MD. Without bAnimationDriven in the state, the actor does not turn."]
         }
+        Kind::RdZ => vec![
+            "RD with one number, degrees around the vertical axis. FNIS, Pandora and d-merge read it.",
+            "Nemesis stops at it (ERR 1088): it wants the 4 numbers of a quaternion, as the test rd has them.",
+        ],
         Kind::S | Kind::So => vec!["Each step ends into the next one: the done event is sent by the last."],
         Kind::O if is_fnis => vec!["Entering the state sends AnimObjLoad and AnimObjDraw, with the object as payload."],
         Kind::O => vec![
@@ -81,11 +85,11 @@ fn of_kind(case: &Case) -> Vec<&'static str> {
         Kind::AnimVar => vec!["A variable of 0_master. Scripts read it with GetAnimationVariableInt."],
         Kind::FlyerB => vec![
             "The namespace and the event of FNIS Flyer. As its scripts do, this sends the event without FNISFlyer_.",
-            "Event hack: the master must have it as FNISFlyer_FNISfl_Exit2, or that mod does not work.",
+            "d-merge (event hack) has it in the master as FNISFlyer_FNISfl_Exit2. NG here: that name does not reach it.",
         ],
         Kind::FlyerS => vec![
             "The namespace and events of the sequence of FNIS Flyer.",
-            "Event hack: not for a sequence, only for the b of this namespace.",
+            "The event hack of d-merge is only for the b of this namespace: these are in the master as they are.",
         ],
         Kind::Aa => vec!["The slots are played if the variable FNISaa_mtidle has their number."],
     }
@@ -94,15 +98,21 @@ fn of_kind(case: &Case) -> Vec<&'static str> {
 fn of_format(case: &Case) -> Vec<&'static str> {
     // The states of these leave to their default by a transition of their own.
     const WAY_BACK: &str = "The state needs its own transition back on returnToDefault: without, it plays only once.";
+    const FNIS_WAY_BACK: &str =
+        "FNIS makes returnToDefault global in this creature. Without: OK once, NG if the same test is played again.";
     let has_way_back = case.species.files.return_state.is_some() && !case.kind.is_paired();
     match case.format {
         Format::Fnis if case.is_creature_pair() => vec!["Lines of creatures for pa and km: only d-merge reads them."],
         Format::Fnis if case.kind.is_flyer() || matches!(case.kind.test(), Test::Variable | Test::Alternate) => vec![],
+        Format::Fnis if has_way_back => vec![FNIS_WAY_BACK],
         Format::Fnis => {
             vec!["Event hack: not used. The event is that of the list; only the namespace FNISFlyer gets it."]
         }
         Format::PandoraNemesis => {
-            vec!["Its animation data is in the syntax of Pandora: Nemesis stops at it (ERR 2004)."]
+            vec![
+                "Its animation data is in the syntax of Pandora: Nemesis stops at it (ERR 2004).",
+                "Its animation sets are in that of Nemesis: d-merge does not read Pandora's for them.",
+            ]
         }
         Format::NemesisExt if has_way_back => vec!["Only d-merge reads it.", WAY_BACK],
         Format::NemesisExt => vec!["Only d-merge reads it."],
