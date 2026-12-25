@@ -65,8 +65,8 @@ const PARTS: [Part; 10] = [
     },
     Part {
         folder: "fnis_flyer",
-        name: "FNIS Flyer events",
-        description: "An FNIS list with the namespace FNISFlyer and events of FNIS Flyer (FNISfl_Exit2, FNISfl_Start): does the patcher treat them as that mod needs it? Do not install it together with the real FNIS Flyer: its list and behavior have the same paths, so one of the two takes the place of the other.",
+        name: "FNIS Flyer",
+        description: "An FNIS list with the namespace and events of FNIS Flyer, and MD and RD lines: the actor must move and turn, or that mod cannot fly. Do not install it together with the real FNIS Flyer: its list and behavior have the same paths, so one of the two takes the place of the other.",
         read_by: &["dmerge", "nemesis", "pandora", "fnis"],
         breaks: &[],
         recommended: false,

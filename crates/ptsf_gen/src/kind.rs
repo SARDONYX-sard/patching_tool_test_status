@@ -15,8 +15,8 @@
 //!                                                                     looked at only
 //! pa, km   1 (2 actors)  -                0_master (creatures: theirs) an Idle with a second actor as target
 //! AnimVar  0      -                       0_master (a variable)       its value read by the script
-//! flyer_b, 1, 2   yes (as b, s)           the event of `b`        event: those of FNIS Flyer, in its namespace
-//! flyer_s
+//! flyer_b, 1, 2   yes (as b, s)           animation data              event: those of FNIS Flyer, in its namespace; moves and
+//! flyer_s                                                             turns
 //! AA       2      -                       animations for OAR, or      the variable of the group set by the script: the
 //!                                         clips; variables            idle of the game, each slot, and again
 //! ```
@@ -88,14 +88,14 @@ pub const ANIM_VAR: (&str, i32) = ("PTSF_FnisVar", 7);
 
 /// The namespace and events of the mod FNIS Flyer, as its list has them. Nothing else of that mod is used.
 ///
-/// d-merge treats the namespace in a way of its own (the "event hack"): the event of a `b` goes into the master with
-/// the namespace in front. The list, the scripts and the events of the behavior of that mod have it without; its
-/// clips have it in front, as those of all FNIS mods. Whether the event of the list still starts it, this tests.
+/// That mod moves the actor with `MD` and `RD`. The game finds them by the name of the clip, `FNISFlyer_<file>`: a
+/// patcher that writes the event, or the file alone, into the animation data plays its animations, but nobody flies.
+/// So these always have both lines, in each step.
 pub mod flyer {
     pub const NAMESPACE: &str = "FNISFlyer";
     /// Its only `b`.
     pub const BASIC: &str = "FNISfl_Exit2";
-    /// The first and the last of its only `s`. The patcher leaves them as they are.
+    /// The first and the last of its only `s`.
     pub const SEQUENCE: [&str; 2] = ["FNISfl_Start", "FNISfl_Exit"];
 }
 
@@ -200,6 +200,10 @@ impl Kind {
             Self::Rd | Self::RdZ => {
                 Some(Motion { moves: vec![STAY], turns: vec![(1.25, 90.0), (2.5, 0.0), (3.0, 0.0)] })
             }
+            Self::FlyerB | Self::FlyerS => Some(Motion {
+                moves: vec![(1.25, [0.0, 60.0, 0.0]), (2.5, [0.0; 3]), STAY],
+                turns: vec![(1.25, 90.0), (2.5, 0.0), (3.0, 0.0)],
+            }),
             _ => None,
         }
     }
@@ -261,10 +265,12 @@ impl Kind {
     #[must_use]
     pub const fn motion(self) -> &'static str {
         match self {
-            Self::B | Self::FlyerB => "right arm up",
+            Self::B => "right arm up",
+            Self::FlyerB => "right arm up, moves forward and back, and turns by 90 degrees and back",
             Self::Md => "right arm up, moves forward and back",
             Self::Rd | Self::RdZ => "right arm up, turns by 90 degrees and back",
-            Self::S | Self::So | Self::FlyerS => "right arm forward, then up",
+            Self::S | Self::So => "right arm forward, then up",
+            Self::FlyerS => "right arm forward, then up; each time moves forward and back, and turns and back",
             Self::O => "right arm forward, with a dagger",
             Self::T => "right arm up, with the sound of a hammer",
             Self::Ofa => "right arm forward (offset arm)",

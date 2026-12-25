@@ -199,12 +199,6 @@ impl Case {
         }
     }
 
-    /// The name that the master must have for the event: the "event hack" of FNIS Flyer.
-    #[must_use]
-    pub fn hacked_event(&self) -> Option<String> {
-        (self.kind == Kind::FlyerB).then(|| format!("{}_{}", flyer::NAMESPACE, self.start_event()))
-    }
-
     /// The event at the end of the animation, that the script waits for.
     #[must_use]
     pub fn done_event(&self) -> String {
@@ -648,7 +642,8 @@ mod tests {
 
         let flyer = Case { format: Format::Fnis, kind: Kind::FlyerB, ..case };
         assert_eq!(flyer.start_event(), "FNISfl_Exit2");
-        assert_eq!(flyer.hacked_event().unwrap(), "FNISFlyer_FNISfl_Exit2");
+        assert_eq!(flyer.clip_name(), "FNISFlyer_ptsf_fnis_flyer_b");
+        assert!(flyer.motion_data().is_some_and(|motion| !motion.moves.is_empty() && !motion.turns.is_empty()));
         assert_eq!(flyer.anim_game_path(), "Animations\\FNISFlyer\\ptsf_fnis_flyer_b.hkx");
     }
 

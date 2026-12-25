@@ -800,10 +800,6 @@ fn npc(xml: &mut Xml, actor: &TestActor<'_>) {
     if !triggers.is_empty() {
         properties.push(("Triggers", Property::Texts(&triggers)));
     }
-    let hacked = case.hacked_event();
-    if let Some(event) = &hacked {
-        properties.push(("HackedEvent", Property::Text(event)));
-    }
     if actor.seat.is_none() {
         let [x, y, _] = actor.position;
         properties.extend([

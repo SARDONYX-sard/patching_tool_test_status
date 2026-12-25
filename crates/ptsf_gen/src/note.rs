@@ -19,7 +19,11 @@ pub fn note(case: &Case) -> String {
 /// What is in the patch, as an author would write it.
 fn syntax(case: &Case) -> String {
     if case.format == Format::Fnis {
-        return fnis::lines(&case.fnis_entry().what).join("\n");
+        // The motion of each step of a sequence is the same: once is enough, a message box has not much room.
+        let mut lines = fnis::lines(&case.fnis_entry().what);
+        let mut shown = std::collections::HashSet::new();
+        lines.retain(|line| shown.insert(line.clone()));
+        return lines.join("\n");
     }
     let files = case.species.files;
     let (engine, code) = match case.format {
@@ -83,13 +87,8 @@ fn of_kind(case: &Case) -> Vec<&'static str> {
             "Both actors need the file in an animation set (animationsetdatasinglefile): else they only stand or fall.",
         ],
         Kind::AnimVar => vec!["A variable of 0_master. Scripts read it with GetAnimationVariableInt."],
-        Kind::FlyerB => vec![
-            "The namespace and the event of FNIS Flyer. As its scripts do, this sends the event without FNISFlyer_.",
-            "d-merge (event hack) has it in the master as FNISFlyer_FNISfl_Exit2. NG here: that name does not reach it.",
-        ],
-        Kind::FlyerS => vec![
-            "The namespace and events of the sequence of FNIS Flyer.",
-            "The event hack of d-merge is only for the b of this namespace: these are in the master as they are.",
+        Kind::FlyerB | Kind::FlyerS => vec![
+            "MD and RD are found by the NAME OF THE CLIP, FNISFlyer_file. If the arm moves but the actor stays, the patcher wrote another name, and FNIS Flyer cannot fly.",
         ],
         Kind::Aa => vec!["The slots are played if the variable FNISaa_mtidle has their number."],
     }
@@ -105,9 +104,6 @@ fn of_format(case: &Case) -> Vec<&'static str> {
         Format::Fnis if case.is_creature_pair() => vec!["Lines of creatures for pa and km: only d-merge reads them."],
         Format::Fnis if case.kind.is_flyer() || matches!(case.kind.test(), Test::Variable | Test::Alternate) => vec![],
         Format::Fnis if has_way_back => vec![FNIS_WAY_BACK],
-        Format::Fnis => {
-            vec!["Event hack: not used. The event is that of the list; only the namespace FNISFlyer gets it."]
-        }
         Format::PandoraNemesis => {
             vec![
                 "Its animation data is in the syntax of Pandora: Nemesis stops at it (ERR 2004).",
@@ -117,7 +113,7 @@ fn of_format(case: &Case) -> Vec<&'static str> {
         Format::NemesisExt if has_way_back => vec!["Only d-merge reads it.", WAY_BACK],
         Format::NemesisExt => vec!["Only d-merge reads it."],
         Format::Nemesis | Format::PandoraPatch if has_way_back => vec![WAY_BACK],
-        Format::Nemesis | Format::PandoraPatch => vec![],
+        Format::Fnis | Format::Nemesis | Format::PandoraPatch => vec![],
     }
 }
 

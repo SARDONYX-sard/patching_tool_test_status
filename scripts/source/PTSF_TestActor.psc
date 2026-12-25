@@ -30,8 +30,6 @@ String[] Property Notes Auto
 {For people: the syntax of the patch, and what to look out for}
 String[] Property Triggers Auto
 {Events that the clip sends before the done event, in this order. All must come for the test to be OK}
-String Property HackedEvent Auto
-{Of the namespace FNISFlyer: the name that the patcher must give the start event in the master. Told in the notes}
 String Property Mode = "event" Auto
 {"event": wait for the done event. "look": only send the start event, a person tells. "variable": read the
 variable of the graph. "paired": play PairIdle with Partner as the target. "offset": an offset arm on the
@@ -483,19 +481,7 @@ Function ShowNotes(String now)
 	If index < Notes.Length
 		text += "\n\n" + Tests[index] + ":\n" + Notes[index]
 	EndIf
-	If HackedEvent != ""
-		text += "\n" + HackNote()
-	EndIf
 	Debug.MessageBox(text)
-EndFunction
-
-; Is the event in the graph as the patcher must have made it?
-String Function HackNote()
-	If RegisterForAnimationEvent(Self, HackedEvent)
-		UnregisterForAnimationEvent(Self, HackedEvent)
-		Return "Event hack: applied (" + HackedEvent + " is in the graph)"
-	EndIf
-	Return "Event hack: NOT applied (no " + HackedEvent + " in the graph)"
 EndFunction
 
 ; Repeats only this test from the next start on, -1: the default ones in turn.

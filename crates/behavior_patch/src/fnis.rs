@@ -15,6 +15,7 @@
 //!                   with `MD`, `RD`: the clip in a generator that sets `bAnimationDriven`
 //!       #2000.. state <first>_SARoot (id 99, 100, ..)  one for each sequence
 //!         hkbStateMachine <first>_StM                  each state goes to the next on its event
+//!                   with `MD`, `RD`: in a generator that sets `bAnimationDriven`
 //! ```
 //!
 //! Events: first the fixed ones, then those of `b` and `o`, of the sequences, `<last>_DONE` of each
@@ -116,7 +117,7 @@ pub struct Animation {
     pub duration: f32,
     /// By the last step (`-T`). FNIS drops those of an offset arm, and a chair has none.
     pub sends: Vec<Sent>,
-    /// `MD` and `RD`
+    /// `MD` and `RD`, of each step.
     pub motion: Option<Motion>,
     /// Writes `RD <time> <degrees>`, not `RD <time> <x> <y> <z> <w>`. The same for FNIS, but Nemesis stops at it
     /// (ERR 1088), and patches nothing then.
@@ -210,7 +211,9 @@ pub fn lines(what: &What) -> Vec<String> {
         }
     };
     let (kind, last) = (animation.kind, animation.steps.len().saturating_sub(1));
-    let steps = animation.steps.iter().enumerate().map(|(index, step)| {
+    let motion: Vec<String> =
+        animation.motion.iter().flat_map(|motion| motion_lines(motion, animation.z_angles)).collect();
+    let steps = animation.steps.iter().enumerate().flat_map(|(index, step)| {
         let mut options = Vec::new();
         // Acyclic: back to the default state, or on to the next. A chair takes no options but `-o`.
         if kind != ListKind::Chair && (index == 0 || index == last || kind.is_sequence()) {
@@ -232,17 +235,20 @@ pub fn lines(what: &What) -> Vec<String> {
             _ => String::new(),
         };
         let kind_name = if index == 0 { kind.name() } else { "+" };
-        format!("{kind_name}{options} {} {}{object}", step.event, step.file)
+        let line = format!("{kind_name}{options} {} {}{object}", step.event, step.file);
+        std::iter::once(line).chain(motion.iter().cloned())
     });
-    let motion = animation.motion.iter().flat_map(|motion| {
-        let moves = motion.moves.iter().map(|(time, [x, y, z])| format!("MD {time:.2} {x} {y} {z}"));
-        let turns = motion.turns.iter().map(|(time, degrees)| {
-            let turn = if animation.z_angles { degrees.to_string() } else { crate::quaternion(*degrees) };
-            format!("RD {time:.2} {turn}")
-        });
-        moves.chain(turns)
+    steps.collect()
+}
+
+/// `MD` and `RD`, below the line of their animation.
+fn motion_lines(motion: &Motion, z_angles: bool) -> impl Iterator<Item = String> + '_ {
+    let moves = motion.moves.iter().map(|(time, [x, y, z])| format!("MD {time:.2} {x} {y} {z}"));
+    let turns = motion.turns.iter().map(move |(time, degrees)| {
+        let turn = if z_angles { degrees.to_string() } else { crate::quaternion(*degrees) };
+        format!("RD {time:.2} {turn}")
     });
-    steps.chain(motion).collect()
+    moves.chain(turns)
 }
 
 /// `FNIS_<namespace>_List.txt`. `AnimVar` first, as FNIS wants.
@@ -382,7 +388,15 @@ pub fn behavior(namespace: &str, actor: &ActorFiles, entries: &[Entry]) -> Strin
         let event = sequence.event();
         objects.push_str(&hkb::transition_array(&own_transitions, &step_transitions));
         objects.push_str(&hkb::state_machine(&machine, &format!("{event}_StM"), 1, &step_states, None, None));
-        objects.push_str(&hkb::state_info(&header, &format!("{event}_SARoot"), header_id, &machine));
+        let mut generator = machine;
+        if sequence.motion.is_some() {
+            // Around all steps, as FNIS Flyer has it.
+            let driven = [names.next(), names.next(), names.next()];
+            let new = hkb::animation_driven(driven.each_ref().map(String::as_str), event, &generator, ANIMATION_DRIVEN);
+            objects.push_str(&new.concat());
+            [generator, ..] = driven;
+        }
+        objects.push_str(&hkb::state_info(&header, &format!("{event}_SARoot"), header_id, &generator));
         root_states.push(header);
         root_transitions.push(transition(id(event), header_id, true, Some(1)));
     }
@@ -563,6 +577,14 @@ mod tests {
             lines_of(Animation { motion: motion.clone(), ..animation(ListKind::Basic, 1) }),
             ["b -a,TWave_done/2.70 Wave wave.hkx", "MD 1.25 0 60 0", "RD 3.00 0 0 0.70710677 0.70710677"]
         );
+        // Each step has its own.
+        assert_eq!(
+            lines_of(Animation { motion: motion.clone(), ..animation(ListKind::Sequence, 2) })
+                .iter()
+                .map(|line| &line[..2])
+                .collect::<Vec<_>>(),
+            ["s ", "MD", "RD", "+ ", "MD", "RD"]
+        );
         assert_eq!(lines_of(Animation { motion, z_angles: true, ..animation(ListKind::Basic, 1) })[2], "RD 3.00 90");
         let variable = What::Variable { name: "MyVar".into(), value: 7 };
         assert_eq!(lines(&variable), ["AnimVar MyVar INT32 7"]);
@@ -582,9 +604,9 @@ mod tests {
         let object = Some("AnimObjectBread".to_owned());
         let motion = Some(Motion { moves: vec![(3.0, [0.0; 3])], turns: vec![(3.0, 0.0)] });
         let entries = [
-            of("Basic", Animation { motion, ..animation(ListKind::Basic, 1) }),
+            of("Basic", Animation { motion: motion.clone(), ..animation(ListKind::Basic, 1) }),
             of("Object", Animation { object, ..animation(ListKind::Object, 1) }),
-            of("Sequence", animation(ListKind::Sequence, 3)),
+            of("Sequence", Animation { motion, ..animation(ListKind::Sequence, 3) }),
             of("Pair", animation(ListKind::Paired, 1)),
         ];
         let xml = behavior("MyMod", &CHARACTER, &entries);
