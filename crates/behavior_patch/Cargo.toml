@@ -1,0 +1,17 @@
+[package]
+name        = "behavior_patch"
+description = "Writes what a mod adds to the behaviors of Skyrim SE as a mod of FNIS, Nemesis or Pandora"
+
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+hkx        = { workspace = true }
+hkxcmd_ids = { workspace = true }
+rig        = { workspace = true }
+rig_hkx    = { workspace = true }
+
+[lints]
+workspace = true

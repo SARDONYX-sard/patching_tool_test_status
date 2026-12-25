@@ -1,0 +1,5 @@
+# https://doc.rust-lang.org/clippy/lint_configuration.html
+# A test may panic: that is how it fails.
+allow-expect-in-tests = true
+allow-panic-in-tests  = true
+allow-unwrap-in-tests = true

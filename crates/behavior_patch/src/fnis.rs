@@ -1,0 +1,591 @@
+//! FNIS: the list, and the behavior that FNIS for modders would make from it.
+//!
+//! A mod of FNIS has both: the patcher (FNIS for users, Pandora, d-merge) adds the behavior to the root
+//! state machine, and the paths of the list to the character. The behavior is made here as
+//! `GenerateFNISforModders` makes it (see its `templates/FNIS_Behavior_TEMPLATE.txt`), for the kinds that
+//! are in it: `b`, `o`, `s` and `so`. The patcher makes the states of the others from the list.
+//!
+//! ```text
+//! #0051 hkRootLevelContainer
+//!   #0055 hkbBehaviorGraph  (data: #0054 -> #0053 values, #0052 names)
+//!     #0056 hkbStateMachine FNIS_RootBehavior          wildcards #0301: first event of a sequence -> it
+//!       #0100 state FNISIdles (id 0)
+//!         #0101 hkbStateMachine FNISIdlesBehavior      wildcards #0300: event of each `b`, `o` -> its state
+//!           #1000.. state, clip, triggers, (AnimObject: payload, events on enter and exit)
+//!                   with `MD`, `RD`: the clip in a generator that sets `bAnimationDriven`
+//!       #2000.. state <first>_SARoot (id 99, 100, ..)  one for each sequence
+//!         hkbStateMachine <first>_StM                  each state goes to the next on its event
+//! ```
+//!
+//! Events: first the fixed ones, then those of `b` and `o`, of the sequences, `<last>_DONE` of each
+//! sequence, then those of `-T` triggers.
+use std::{collections::HashMap, fmt::Write as _};
+
+use crate::{
+    Files, Motion, Sent,
+    actors::ActorFiles,
+    hkb::{self, StateEvents, Transition, Trigger},
+    hkx_io,
+};
+
+/// The word at the start of a line of the list (`FNIS for Modders` 6.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ListKind {
+    /// `b`: a basic animation
+    Basic,
+    /// `o`: a basic animation with an `AnimObject`
+    Object,
+    /// `s`: a sequence
+    Sequence,
+    /// `so`: a sequence with `AnimObject`s
+    SequenceObject,
+    /// `ofa`: an offset arm
+    OffsetArm,
+    /// `fu`, `fuo`: to use a furniture
+    Furniture,
+    FurnitureObject,
+    /// `ch`: on a chair
+    Chair,
+    /// `pa`, `km`: two actors
+    Paired,
+    KillMove,
+}
+
+impl ListKind {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Basic => "b",
+            Self::Object => "o",
+            Self::Sequence => "s",
+            Self::SequenceObject => "so",
+            Self::OffsetArm => "ofa",
+            Self::Furniture => "fu",
+            Self::FurnitureObject => "fuo",
+            Self::Chair => "ch",
+            Self::Paired => "pa",
+            Self::KillMove => "km",
+        }
+    }
+
+    /// Is it a state of `FNISIdlesBehavior`, with one clip?
+    const fn is_basic(self) -> bool {
+        matches!(self, Self::Basic | Self::Object)
+    }
+
+    const fn is_sequence(self) -> bool {
+        matches!(self, Self::Sequence | Self::SequenceObject)
+    }
+
+    const fn is_paired(self) -> bool {
+        matches!(self, Self::Paired | Self::KillMove)
+    }
+}
+
+/// One definition of a list.
+#[derive(Debug, Clone)]
+pub struct Entry {
+    /// A line above it.
+    pub comment: String,
+    pub what: What,
+}
+
+#[derive(Debug, Clone)]
+pub enum What {
+    Animation(Animation),
+    /// `AnimVar`: a new variable of the graph.
+    Variable {
+        name: String,
+        value: i32,
+    },
+    /// `AAprefix`, `AAset`: animations in the place of those of the game, `(group, number of slots)`. The files are
+    /// `<prefix><slot>_<animation of the game>`.
+    Alternate {
+        prefix: String,
+        groups: Vec<(String, usize)>,
+    },
+}
+
+/// An animation, or those that belong together: the steps of a sequence, or of a furniture.
+#[derive(Debug, Clone)]
+pub struct Animation {
+    pub kind: ListKind,
+    /// A line each, the later ones with `+`.
+    pub steps: Vec<Step>,
+    /// Seconds of each step.
+    pub duration: f32,
+    /// By the last step (`-T`). FNIS drops those of an offset arm, and a chair has none.
+    pub sends: Vec<Sent>,
+    /// `MD` and `RD`
+    pub motion: Option<Motion>,
+    /// An `AnimObject` of the game or of a plugin: in each step of `o`, in the first one of `ch`.
+    pub object: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Step {
+    pub event: String,
+    /// In the folder of the namespace.
+    pub file: String,
+}
+
+impl Animation {
+    fn event(&self) -> &str {
+        self.steps.first().map_or("", |step| &step.event)
+    }
+
+    /// The step that ends it.
+    fn last(&self) -> &str {
+        self.steps.last().map_or("", |step| &step.event)
+    }
+}
+
+/// `Animations\<namespace>\<file>`, as `animationNames` and clip generators have it.
+#[must_use]
+pub fn animation_path(namespace: &str, file: &str) -> String {
+    format!("Animations\\{namespace}\\{file}")
+}
+
+/// The name that FNIS gives the clip of a file, also in the animation data.
+#[must_use]
+pub fn clip_name(namespace: &str, file: &str) -> String {
+    format!("{namespace}_{}", file.trim_end_matches(".hkx"))
+}
+
+/// The list and the behavior of a mod for one kind of actor, in `meshes`. Not the animations.
+///
+/// `title`: of the mod, in the first line of the list.
+///
+/// # Errors
+/// The behavior is not valid.
+pub fn fnis_mod(namespace: &str, title: &str, actor: &ActorFiles, entries: &[Entry]) -> Result<Files, String> {
+    let folder = format!("meshes/{}", actor.folder);
+    let xml = behavior(namespace, actor, entries);
+    let hkx = hkx_io::xml_to_hkx(&xml).map_err(|error| format!("FNIS behavior of {namespace}: {error}"))?;
+    Ok(Files::from([
+        (
+            format!("{folder}/animations/{namespace}/{}", actor.fnis_list_name(namespace)),
+            list(title, entries).into_bytes(),
+        ),
+        (format!("{folder}/{}", actor.fnis_behavior_path(namespace)), hkx),
+    ]))
+}
+
+/// The events that each FNIS behavior has first. The first one ends an animation: `$DAE$`.
+fn fixed_events(return_event: &str, is_character: bool) -> Vec<String> {
+    let mut events =
+        vec![return_event, "AnimObjectUnequip", "AnimObjLoad", "AnimObjDraw", "HeadTrackingOff", "HeadTrackingOn"];
+    if is_character {
+        events.extend([
+            "StartAnimatedCamera",
+            "EndAnimatedCamera",
+            "IdleChairSitting",
+            "IdleChairGetUp",
+            "FNISreserve1",
+        ]);
+    }
+    events.into_iter().map(str::to_owned).collect()
+}
+
+/// Indices of the fixed events.
+const DEFAULT_EVENT: usize = 0;
+const ANIM_OBJECT_UNEQUIP: usize = 1;
+const ANIM_OBJ_LOAD: usize = 2;
+const ANIM_OBJ_DRAW: usize = 3;
+/// `bAnimationDriven` in the variables of [`string_data`].
+const ANIMATION_DRIVEN: &str = "0";
+
+/// The lines of a definition, e.g. `b -a,TMyWave_done/2.70 MyWave wave.hkx`.
+#[must_use]
+pub fn lines(what: &What) -> Vec<String> {
+    let animation = match what {
+        What::Animation(animation) => animation,
+        What::Variable { name, value } => return vec![format!("AnimVar {name} INT32 {value}")],
+        What::Alternate { prefix, groups } => {
+            let sets = groups.iter().map(|(group, slots)| format!("AAset {group} {slots}"));
+            return std::iter::once(format!("AAprefix {prefix}")).chain(sets).collect();
+        }
+    };
+    let (kind, last) = (animation.kind, animation.steps.len().saturating_sub(1));
+    let steps = animation.steps.iter().enumerate().map(|(index, step)| {
+        let mut options = Vec::new();
+        // Acyclic: back to the default state, or on to the next. A chair takes no options but `-o`.
+        if kind != ListKind::Chair && (index == 0 || index == last || kind.is_sequence()) {
+            options.push("a".to_owned());
+        }
+        if kind == ListKind::Chair && index == 0 {
+            options.push("o".to_owned());
+        }
+        // Paired animations need their duration.
+        if kind.is_paired() {
+            options.push(format!("D{:.1}", animation.duration));
+        }
+        if index == last {
+            options.extend(animation.sends.iter().map(|sent| format!("T{}/{:.2}", sent.event, sent.time)));
+        }
+        let options = if options.is_empty() { String::new() } else { format!(" -{}", options.join(",")) };
+        let object = match (&animation.object, kind, index) {
+            (Some(object), ListKind::Object, _) | (Some(object), ListKind::Chair, 0) => format!(" {object}"),
+            _ => String::new(),
+        };
+        let kind_name = if index == 0 { kind.name() } else { "+" };
+        format!("{kind_name}{options} {} {}{object}", step.event, step.file)
+    });
+    let motion = animation.motion.iter().flat_map(|motion| {
+        let moves = motion.moves.iter().map(|(time, [x, y, z])| format!("MD {time:.2} {x} {y} {z}"));
+        moves.chain(motion.turns.iter().map(|(time, degrees)| format!("RD {time:.2} {degrees}")))
+    });
+    steps.chain(motion).collect()
+}
+
+/// `FNIS_<namespace>_List.txt`. `AnimVar` first, as FNIS wants.
+#[must_use]
+pub fn list(title: &str, entries: &[Entry]) -> String {
+    let mut out = format!("' {title}\nVersion V1.0\n");
+    let (variables, animations): (Vec<&Entry>, Vec<&Entry>) =
+        entries.iter().partition(|entry| matches!(entry.what, What::Variable { .. }));
+    for entry in variables.into_iter().chain(animations) {
+        let _ = writeln!(out, "\n' {}", entry.comment);
+        for line in lines(&entry.what) {
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Numbers of objects, from `first`.
+struct Names(usize);
+
+impl Names {
+    fn next(&mut self) -> String {
+        let name = format!("#{:04}", self.0);
+        self.0 = self.0.saturating_add(1);
+        name
+    }
+}
+
+/// `FNIS_<namespace>_Behavior.hkx` as XML, for the list of `actor`.
+#[must_use]
+#[expect(clippy::too_many_lines, reason = "the objects in the order of the diagram of the module")]
+pub fn behavior(namespace: &str, actor: &ActorFiles, entries: &[Entry]) -> String {
+    let animations = || {
+        entries.iter().filter_map(|entry| match &entry.what {
+            What::Animation(animation) => Some(animation),
+            _ => None,
+        })
+    };
+    let basics: Vec<&Animation> = animations().filter(|animation| animation.kind.is_basic()).collect();
+    let sequences: Vec<&Animation> = animations().filter(|animation| animation.kind.is_sequence()).collect();
+
+    let mut events = fixed_events(actor.return_event, actor.is_character());
+    events.extend(basics.iter().map(|animation| animation.event().to_owned()));
+    events.extend(sequences.iter().flat_map(|sequence| sequence.steps.iter().map(|step| step.event.clone())));
+    events.extend(sequences.iter().map(|sequence| format!("{}_DONE", sequence.last())));
+    let sent = basics.iter().chain(&sequences).flat_map(|animation| &animation.sends);
+    events.extend(sent.map(|sent| sent.event.clone()));
+    let index: HashMap<&str, usize> = events.iter().enumerate().map(|(index, name)| (name.as_str(), index)).collect();
+    let id = |name: &str| index[name].to_string();
+
+    let mut objects = String::new();
+    objects.push_str(&string_data(&events));
+    objects.push_str(&values_and_data(events.len()));
+    objects.push_str(&hkb::blending_effect("#0200", "FNIS_06sec_BlendTransition"));
+    let transition = |event: String, to_state_id, global, to_nested_state_id| Transition {
+        event,
+        to_state_id,
+        effect: "#0200".into(),
+        global,
+        to_nested_state_id,
+    };
+    let sent_triggers = |animation: &Animation| -> Vec<Trigger> {
+        let sent = animation.sends.iter();
+        sent.map(|sent| Trigger { local_time: sent.time, event: id(&sent.event), relative_to_end: false }).collect()
+    };
+    let default_trigger = Trigger { local_time: -0.05, event: DEFAULT_EVENT.to_string(), relative_to_end: true };
+
+    // `b` and `o`: a state each, in FNISIdlesBehavior.
+    let mut names = Names(1000);
+    let mut basic_states = Vec::new();
+    let mut basic_transitions = Vec::new();
+    for (state_id, animation) in (0..).zip(&basics) {
+        let Some(Step { event, file }) = animation.steps.first() else { continue };
+        let [state, clip, triggers] = [names.next(), names.next(), names.next()];
+        let mut state_events = StateEvents::default();
+        let (enter, exit) = (names.next(), names.next());
+        if let Some(object) = animation.object.as_ref().filter(|_| animation.kind == ListKind::Object) {
+            let payload = names.next();
+            objects.push_str(&hkb::string_payload(&payload, object));
+            objects.push_str(&hkb::event_properties(&enter, &[(ANIM_OBJ_LOAD, &payload), (ANIM_OBJ_DRAW, &payload)]));
+            objects.push_str(&hkb::event_properties(&exit, &[(ANIM_OBJECT_UNEQUIP, "null")]));
+            state_events = StateEvents { enter: Some(&enter), exit: Some(&exit), transitions: None };
+        }
+        let mut generator = clip.clone();
+        if animation.motion.is_some() {
+            let driven = [names.next(), names.next(), names.next()];
+            let new = hkb::animation_driven(driven.each_ref().map(String::as_str), event, &clip, ANIMATION_DRIVEN);
+            objects.push_str(&new.concat());
+            [generator, ..] = driven;
+        }
+        objects.push_str(&hkb::state_info_with(&state, event, state_id, &generator, &state_events));
+        objects.push_str(&hkb::clip_generator(
+            &clip,
+            &clip_name(namespace, file),
+            &animation_path(namespace, file),
+            Some(&triggers),
+            true,
+        ));
+        let mut sent = vec![default_trigger.clone()];
+        sent.extend(sent_triggers(animation));
+        objects.push_str(&hkb::clip_triggers(&triggers, &sent));
+        basic_states.push(state);
+        basic_transitions.push(transition(id(event), state_id, true, None));
+    }
+
+    // Sequences: a state of the root each, with a state machine of their steps.
+    let mut names = Names(2000);
+    let mut root_states = Vec::new();
+    let mut root_transitions = Vec::new();
+    if !basics.is_empty() {
+        root_states.push("#0100".to_owned());
+    }
+    for (header_id, sequence) in (99..).zip(&sequences) {
+        let [header, machine, own_transitions] = [names.next(), names.next(), names.next()];
+        let mut step_states = Vec::new();
+        let mut step_transitions = Vec::new();
+        for (index, (step, step_id)) in sequence.steps.iter().zip(1..).enumerate() {
+            let [state, clip, triggers] = [names.next(), names.next(), names.next()];
+            let before_end = |event: &str| Trigger { local_time: -0.3, event: id(event), relative_to_end: true };
+            let step_triggers = if let Some(next) = sequence.steps.get(index.saturating_add(1)) {
+                vec![before_end(&next.event)]
+            } else {
+                let mut last = vec![default_trigger.clone(), before_end(&format!("{}_DONE", step.event))];
+                last.extend(sent_triggers(sequence));
+                last
+            };
+            let state_events = StateEvents { transitions: Some(&own_transitions), ..StateEvents::default() };
+            objects.push_str(&hkb::state_info_with(&state, &step.event, step_id, &clip, &state_events));
+            let path = animation_path(namespace, &step.file);
+            let clip_name = clip_name(namespace, &step.file);
+            objects.push_str(&hkb::clip_generator(&clip, &clip_name, &path, Some(&triggers), true));
+            objects.push_str(&hkb::clip_triggers(&triggers, &step_triggers));
+            step_states.push(state);
+            step_transitions.push(transition(id(&step.event), step_id, false, None));
+        }
+        let event = sequence.event();
+        objects.push_str(&hkb::transition_array(&own_transitions, &step_transitions));
+        objects.push_str(&hkb::state_machine(&machine, &format!("{event}_StM"), 1, &step_states, None, None));
+        objects.push_str(&hkb::state_info(&header, &format!("{event}_SARoot"), header_id, &machine));
+        root_states.push(header);
+        root_transitions.push(transition(id(event), header_id, true, Some(1)));
+    }
+
+    // A namespace of only `pa` and `km`, or of `AA`, still has a behavior, which the patcher adds to the root. A state
+    // machine without states would have nothing to start in: one state, that no event goes to.
+    if basics.is_empty() && sequences.is_empty() {
+        let animation = animation_path(namespace, "unused.hkx");
+        objects.push_str(&hkb::state_info("#1000", "Unused", 0, "#1001"));
+        objects.push_str(&hkb::clip_generator("#1001", &clip_name(namespace, "unused"), &animation, None, false));
+        basic_states.push("#1000".to_owned());
+        root_states.push("#0100".to_owned());
+    }
+    objects.push_str(&hkb::transition_array("#0300", &basic_transitions));
+    objects.push_str(&hkb::transition_array("#0301", &root_transitions));
+    objects.push_str(&hkb::state_info("#0100", "FNISIdles", 0, "#0101"));
+    objects.push_str(&hkb::state_machine("#0101", "FNISIdlesBehavior", 0, &basic_states, Some("#0300"), None));
+    let start = if root_states.first().is_some_and(|state| state == "#0100") { 0 } else { 99 };
+    objects.push_str(&hkb::state_machine("#0056", "FNIS_RootBehavior", start, &root_states, Some("#0301"), None));
+    objects.push_str(&graph_and_root());
+
+    format!(
+        "<?xml version=\"1.0\" encoding=\"ascii\"?>
+<hkpackfile classversion=\"8\" contentsversion=\"hk_2010.2.0-r1\" toplevelobject=\"#0051\">
+
+\t<hksection name=\"__data__\">
+
+{objects}
+\t</hksection>
+
+</hkpackfile>
+"
+    )
+}
+
+fn string_data(events: &[String]) -> String {
+    format!(
+        "\t\t<hkobject name=\"#0052\" class=\"hkbBehaviorGraphStringData\" signature=\"0xc713064e\">
+\t\t\t<hkparam name=\"eventNames\" numelements=\"{}\">
+{}\t\t\t</hkparam>
+\t\t\t<hkparam name=\"attributeNames\" numelements=\"1\">
+\t\t\t\t<hkcstring>AttrWM</hkcstring>
+\t\t\t</hkparam>
+\t\t\t<hkparam name=\"variableNames\" numelements=\"2\">
+\t\t\t\t<hkcstring>bAnimationDriven</hkcstring>
+\t\t\t\t<hkcstring>IsFNIS</hkcstring>
+\t\t\t</hkparam>
+\t\t\t<hkparam name=\"characterPropertyNames\" numelements=\"0\"></hkparam>
+\t\t</hkobject>
+",
+        events.len(),
+        hkb::strings(events, 4)
+    )
+}
+
+fn values_and_data(event_count: usize) -> String {
+    let variable_info = |kind: &str| {
+        format!(
+            "\t\t\t\t<hkobject>
+\t\t\t\t\t<hkparam name=\"role\">
+\t\t\t\t\t\t<hkobject>
+\t\t\t\t\t\t\t<hkparam name=\"role\">ROLE_DEFAULT</hkparam>
+\t\t\t\t\t\t\t<hkparam name=\"flags\">0</hkparam>
+\t\t\t\t\t\t</hkobject>
+\t\t\t\t\t</hkparam>
+\t\t\t\t\t<hkparam name=\"type\">VARIABLE_TYPE_{kind}</hkparam>
+\t\t\t\t</hkobject>
+"
+        )
+    };
+    format!(
+        "\t\t<hkobject name=\"#0053\" class=\"hkbVariableValueSet\" signature=\"0x27812d8d\">
+\t\t\t<hkparam name=\"wordVariableValues\" numelements=\"2\">
+\t\t\t\t<hkobject>
+\t\t\t\t\t<hkparam name=\"value\">0</hkparam>
+\t\t\t\t</hkobject>
+\t\t\t\t<hkobject>
+\t\t\t\t\t<hkparam name=\"value\">0</hkparam>
+\t\t\t\t</hkobject>
+\t\t\t</hkparam>
+\t\t\t<hkparam name=\"quadVariableValues\" numelements=\"0\"></hkparam>
+\t\t\t<hkparam name=\"variantVariableValues\" numelements=\"0\"></hkparam>
+\t\t</hkobject>
+
+\t\t<hkobject name=\"#0054\" class=\"hkbBehaviorGraphData\" signature=\"0x95aca5d\">
+\t\t\t<hkparam name=\"attributeDefaults\" numelements=\"1\">
+\t\t\t\t0.000000
+\t\t\t</hkparam>
+\t\t\t<hkparam name=\"variableInfos\" numelements=\"2\">
+{}{}\t\t\t</hkparam>
+\t\t\t<hkparam name=\"characterPropertyInfos\" numelements=\"0\"></hkparam>
+\t\t\t<hkparam name=\"eventInfos\" numelements=\"{event_count}\">
+{}\t\t\t</hkparam>
+\t\t\t<hkparam name=\"wordMinVariableValues\" numelements=\"0\"></hkparam>
+\t\t\t<hkparam name=\"wordMaxVariableValues\" numelements=\"0\"></hkparam>
+\t\t\t<hkparam name=\"variableInitialValues\">#0053</hkparam>
+\t\t\t<hkparam name=\"stringData\">#0052</hkparam>
+\t\t</hkobject>
+",
+        variable_info("BOOL"),
+        variable_info("INT32"),
+        hkb::event_infos(event_count, 4)
+    )
+}
+
+fn graph_and_root() -> String {
+    "\t\t<hkobject name=\"#0055\" class=\"hkbBehaviorGraph\" signature=\"0xb1218f86\">
+\t\t\t<hkparam name=\"variableBindingSet\">null</hkparam>
+\t\t\t<hkparam name=\"userData\">0</hkparam>
+\t\t\t<hkparam name=\"name\">FNISBehavior.hkb</hkparam>
+\t\t\t<hkparam name=\"variableMode\">VARIABLE_MODE_DISCARD_WHEN_INACTIVE</hkparam>
+\t\t\t<hkparam name=\"rootGenerator\">#0056</hkparam>
+\t\t\t<hkparam name=\"data\">#0054</hkparam>
+\t\t</hkobject>
+
+\t\t<hkobject name=\"#0051\" class=\"hkRootLevelContainer\" signature=\"0x2772c11e\">
+\t\t\t<hkparam name=\"namedVariants\" numelements=\"1\">
+\t\t\t\t<hkobject>
+\t\t\t\t\t<hkparam name=\"name\">hkbBehaviorGraph</hkparam>
+\t\t\t\t\t<hkparam name=\"className\">hkbBehaviorGraph</hkparam>
+\t\t\t\t\t<hkparam name=\"variant\">#0055</hkparam>
+\t\t\t\t</hkobject>
+\t\t\t</hkparam>
+\t\t</hkobject>
+"
+    .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actors::CHARACTER;
+
+    /// With an event at the end, and a file for each step: `wave.hkx`, or `wave1.hkx`, ...
+    fn animation(kind: ListKind, steps: usize) -> Animation {
+        let step = |index: usize| match (steps, index) {
+            (1, _) => Step { event: "Wave".into(), file: "wave.hkx".into() },
+            (_, 0) => Step { event: "Wave".into(), file: "wave1.hkx".into() },
+            _ => {
+                let number = index.saturating_add(1);
+                Step { event: format!("Wave{number}"), file: format!("wave{number}.hkx") }
+            }
+        };
+        Animation {
+            kind,
+            steps: (0..steps).map(step).collect(),
+            duration: 3.0,
+            sends: vec![Sent { event: "Wave_done".into(), time: 2.7 }],
+            motion: None,
+            object: None,
+        }
+    }
+
+    fn lines_of(animation: Animation) -> Vec<String> {
+        lines(&What::Animation(animation))
+    }
+
+    #[test]
+    fn lines_of_the_list() {
+        assert_eq!(lines_of(animation(ListKind::Basic, 1)), ["b -a,TWave_done/2.70 Wave wave.hkx"]);
+        assert_eq!(
+            lines_of(animation(ListKind::Sequence, 2)),
+            ["s -a Wave wave1.hkx", "+ -a,TWave_done/2.70 Wave2 wave2.hkx"]
+        );
+        assert_eq!(lines_of(animation(ListKind::KillMove, 1)), ["km -a,D3.0,TWave_done/2.70 Wave wave.hkx"]);
+        let object = Some("AnimObjectBread".to_owned());
+        assert_eq!(
+            lines_of(Animation { object: object.clone(), ..animation(ListKind::Object, 1) }),
+            ["o -a,TWave_done/2.70 Wave wave.hkx AnimObjectBread"]
+        );
+        assert_eq!(
+            lines_of(Animation { object, sends: Vec::new(), ..animation(ListKind::Chair, 2) }),
+            ["ch -o Wave wave1.hkx AnimObjectBread", "+ Wave2 wave2.hkx"]
+        );
+        let motion = Some(Motion { moves: vec![(1.25, [0.0, 60.0, 0.0])], turns: vec![(3.0, 90.0)] });
+        assert_eq!(
+            lines_of(Animation { motion, ..animation(ListKind::Basic, 1) }),
+            ["b -a,TWave_done/2.70 Wave wave.hkx", "MD 1.25 0 60 0", "RD 3.00 90"]
+        );
+        let variable = What::Variable { name: "MyVar".into(), value: 7 };
+        assert_eq!(lines(&variable), ["AnimVar MyVar INT32 7"]);
+        let alternate = What::Alternate { prefix: "abc".into(), groups: vec![("_mtidle".into(), 2)] };
+        assert_eq!(lines(&alternate), ["AAprefix abc", "AAset _mtidle 2"]);
+    }
+
+    #[test]
+    fn the_behavior_is_valid_hkx() {
+        let entry = |animation| Entry { comment: String::new(), what: What::Animation(animation) };
+        let of = |name: &str, mut animation: Animation| {
+            for step in &mut animation.steps {
+                step.event = step.event.replace("Wave", name);
+            }
+            entry(animation)
+        };
+        let object = Some("AnimObjectBread".to_owned());
+        let motion = Some(Motion { moves: vec![(3.0, [0.0; 3])], turns: vec![(3.0, 0.0)] });
+        let entries = [
+            of("Basic", Animation { motion, ..animation(ListKind::Basic, 1) }),
+            of("Object", Animation { object, ..animation(ListKind::Object, 1) }),
+            of("Sequence", animation(ListKind::Sequence, 3)),
+            of("Pair", animation(ListKind::Paired, 1)),
+        ];
+        let xml = behavior("MyMod", &CHARACTER, &entries);
+        hkx_io::xml_to_hkx(&xml).unwrap();
+        for event in ["Basic", "Wave_done", "Sequence3", "Sequence3_DONE"] {
+            assert!(xml.contains(&format!("<hkcstring>{event}</hkcstring>")), "{event}");
+        }
+        // The patcher makes the states of pairs.
+        assert!(!xml.contains("Pair"));
+        // A list without states of its own still has a valid behavior.
+        hkx_io::xml_to_hkx(&behavior("MyMod", &CHARACTER, &entries[3..])).unwrap();
+    }
+}

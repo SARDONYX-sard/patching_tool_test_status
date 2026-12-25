@@ -1,0 +1,46 @@
+[workspace]
+members  = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+edition      = "2024"
+license      = "GPL-3.0-or-later" # It links the GPL crates of serde-hkx-enhanced.
+rust-version = "1.95"
+version      = "0.1.0"
+
+[workspace.dependencies]
+behavior_patch = { path = "crates/behavior_patch" }
+clap           = { version = "4.6.10", features = ["derive"] }
+serde          = { version = "1.0.230", features = ["derive"] }
+serde_json     = "1.0.157"
+
+esp        = { git = "https://github.com/SARDONYX-sard/serde-hkx-enhanced", tag = "0.4.0" }
+hkx        = { git = "https://github.com/SARDONYX-sard/serde-hkx-enhanced", tag = "0.4.0" }
+hkxcmd_ids = { git = "https://github.com/SARDONYX-sard/serde-hkx-enhanced", tag = "0.4.0" }
+rig        = { git = "https://github.com/SARDONYX-sard/serde-hkx-enhanced", tag = "0.4.0" }
+rig_hkx    = { git = "https://github.com/SARDONYX-sard/serde-hkx-enhanced", tag = "0.4.0" }
+
+# Debug information was most of `target/debug` (`.pdb` and `.rlib`), and old builds of it are never removed.
+[profile.dev]
+# Backtraces still have the file and the line. For the values of variables in a debugger, set it to `true`.
+debug = "line-tables-only"
+
+# The dependencies: nobody steps through them.
+[profile.dev.package."*"]
+debug = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all      = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+# No panic, and no silent loss of numbers
+arithmetic_side_effects = "deny"
+as_conversions          = "deny"
+expect_used             = "deny"
+float_cmp               = "deny"
+panic                   = "deny"
+unwrap_in_result        = "deny"
+unwrap_used             = "deny"
