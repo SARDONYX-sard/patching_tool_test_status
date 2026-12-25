@@ -187,7 +187,8 @@ fn case_animations(
             continue;
         }
         if case.kind == Kind::Aa {
-            let animation = anim::make_moves(skeleton, base, &kind::alternate_pose(step), duration)?;
+            let (poses, body) = kind::alternate_moves(step);
+            let animation = anim::Actor { skeleton, base, poses, body }.animation(duration)?;
             files.push((case.step_file(step), hkx_io::animation_to_hkx(&animation, skeleton)?));
             continue;
         }
@@ -520,6 +521,26 @@ mod paired_tests {
         let at = anim::bone_positions(actor.skeleton, &animation, anim::frame_at(time));
         let bones = actor.skeleton.bones.iter().filter(|bone| bone.parent.is_some());
         Ok(bones.map(|bone| (bone.name.as_str(), at[bone.name.as_str()][2])).collect())
+    }
+
+    /// The alternate idles are loops without a jump, and nobody takes them for the idle of the game: the head moves far.
+    #[test]
+    fn the_alternate_idles_are_loops_that_move_far() {
+        let Some(skeleton) = skeleton_of(&spec::CHARACTER) else { return };
+        for slot in 0..kind::alternate::SLOTS.len() {
+            let (poses, body) = kind::alternate_moves(slot);
+            let actor = anim::Actor { skeleton: &skeleton, base: spec::CHARACTER.base, poses, body };
+            let animation = actor.animation(spec::DURATION).unwrap();
+            let at = |frame| anim::bone_positions(&skeleton, &animation, frame);
+            let distance = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt();
+            let last = animation.frame_count() - 1;
+            let (start, end) = (at(0), at(last));
+            assert!(start.iter().all(|(bone, place)| distance(*place, end[bone]) < 0.1), "slot {slot}: jumps");
+
+            let head = "NPC Head [Head]";
+            let far = (0..=last).map(|frame| distance(at(frame)[head], start[head])).fold(0.0, f32::max);
+            assert!(far > 80.0, "slot {slot}: the head moves only {far}");
+        }
     }
 
     /// The victim of each `km` lies on the floor at the end, not in it, and its arms or its neck are down.

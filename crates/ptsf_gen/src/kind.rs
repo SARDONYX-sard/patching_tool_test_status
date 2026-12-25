@@ -109,7 +109,7 @@ pub mod alternate {
     /// The animation of the game that is replaced: the only one of the group.
     pub const REPLACES: &str = "mt_idle.hkx";
     /// What each slot shows.
-    pub const SLOTS: [&str; 2] = ["both arms out to the sides", "both arms up"];
+    pub const SLOTS: [&str; 2] = ["flaps both arms as a bird, and sways", "leans far back and spins, both arms up"];
 }
 
 impl Kind {
@@ -273,7 +273,7 @@ impl Kind {
             Self::Pa => "both turn once around themselves with raised arms, as in a dance",
             Self::Km => "the human strikes forward, the other falls over and stays down",
             Self::AnimVar => "nothing: the variable is read",
-            Self::Aa => "stands as usual, then with both arms out to the sides, then with both arms up",
+            Self::Aa => "stands as usual, then flaps both arms as a bird and sways, then leans far back and spins",
         }
     }
 }
@@ -331,13 +331,37 @@ pub fn fall(species: &Species) -> [(f32, Body); 4] {
     [(0.0, STILL), (0.9, STILL), (1.6, down), (3.0, down)]
 }
 
-/// The pose of a slot of `AA`, all the time: it is a loop.
+/// What an actor does, each with its time in seconds.
+pub type Keys<T> = &'static [(f32, T)];
+
+/// A slot of `AA`: the arms, and the whole body. A loop, so it ends as it starts.
+///
+/// It takes the place of the standing idle, so it has to move all the time, and as no idle of the game does: a pose
+/// alone was hard to tell from it.
 #[must_use]
-pub const fn alternate_pose(slot: usize) -> [(f32, Pose<'static>); 2] {
-    const SIDE: Pose<'_> = Pose { place: None, aims: &[&[RIGHT_SIDE, LEFT_SIDE]] };
-    const UP: Pose<'_> = Pose { place: None, aims: &[&[RIGHT_UP, LEFT_UP]] };
-    let pose = if slot == 0 { SIDE } else { UP };
-    [(0.0, pose), (3.0, pose)]
+pub const fn alternate_moves(slot: usize) -> (Keys<Pose<'static>>, Keys<Body>) {
+    const WINGS_UP: Pose<'_> = Pose { place: None, aims: &[&[RIGHT_UP, LEFT_UP]] };
+    const WINGS_DOWN: Pose<'_> =
+        Pose { place: None, aims: &[&[aim(R_ARM, [1.0, 0.0, -0.6]), aim(L_ARM, [-1.0, 0.0, -0.6])]] };
+    const FLAP: &[(f32, Pose<'_>)] = &[
+        (0.0, WINGS_DOWN),
+        (0.375, WINGS_UP),
+        (0.75, WINGS_DOWN),
+        (1.125, WINGS_UP),
+        (1.5, WINGS_DOWN),
+        (1.875, WINGS_UP),
+        (2.25, WINGS_DOWN),
+        (2.625, WINGS_UP),
+        (3.0, WINGS_DOWN),
+    ];
+    const RIGHT: Body = Body { roll: 30.0, ..STILL };
+    const LEFT: Body = Body { roll: -30.0, ..STILL };
+    const SWAY: &[(f32, Body)] = &[(0.0, RIGHT), (0.75, LEFT), (1.5, RIGHT), (2.25, LEFT), (3.0, RIGHT)];
+    const BACK: Body = Body { lean: -45.0, ..STILL };
+    // Leans back all the time as it turns: `pa` turns upright, and once only.
+    const SPIN: &[(f32, Body)] =
+        &[(0.0, BACK), (1.5, Body { turn: 360.0, ..BACK }), (3.0, Body { turn: 720.0, ..BACK })];
+    if slot == 0 { (FLAP, SWAY) } else { (&[(0.0, WINGS_UP)], SPIN) }
 }
 
 /// Where the second actor of `pa` and `km` stands: in front of the first, facing it. Creatures need more room.
