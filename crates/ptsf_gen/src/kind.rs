@@ -14,10 +14,13 @@
 //! ofa      1      -                       mt_behavior                 looked at only: FNIS drops `-T` of it
 //! fu, fuo  3      -                       mt_behavior (furniture)     by a furniture of its own (Idles with the
 //!                                                                     events), that the actor uses
+//! fu_av, .. 3     -                       mt_behavior (furniture)     as fu, with an option: `-AV` (its variable is
+//!                                                                     read by the script), `-h`, `-st`, a lifting `MD`
 //! ch       4      -                       mt_behavior (chair)         event, while sitting on a chair of the game;
 //!                                                                     looked at only
 //! pa, km   1 (2 actors)  -                0_master (creatures: theirs) an Idle with a second actor as target
-//! AnimVar  0      -                       0_master (a variable)       its value read by the script
+//! pa_o     1 (2 actors)  -                0_master                    as pa; each actor has an object of its own
+//! AnimVar  0      yes (a variable)        0_master (only d-merge)     its value read by the script
 //! flyer_b, 1, 2   yes (as b, s)           animation data              event: those of FNIS Flyer, in its namespace; moves and
 //! flyer_s                                                             turns
 //! AA       2      -                       animations for OAR, or      the variable of the group set by the script: the
@@ -26,7 +29,7 @@
 use behavior_patch::{
     Motion,
     anim::{Aim, Body, Pose},
-    fnis::ListKind,
+    fnis::{ListKind, StepOption},
 };
 
 use crate::spec::{Format, GameAnimation, Species};
@@ -54,8 +57,18 @@ pub enum Kind {
     Ofa,
     Fu,
     Fuo,
+    /// `fu` with `-AV`: the variable [`SEATED`] is on while the actor sits.
+    FuAv,
+    /// `fu` with `-h`: the head follows others while the actor sits.
+    FuH,
+    /// `fu` with `-st`: the `AnimObject` stays after it.
+    FuSt,
+    /// `fu` with an `MD` that lifts the actor: the foot IK is off, as if there was `-AVI`[`FOOT_IK`].
+    FuLift,
     Ch,
     Pa,
+    /// `pa` with an `AnimObject` for each actor: `/2` for the second.
+    PaO,
     Km,
     AnimVar,
     /// Alternate animations (`AAprefix`, `AAset`): others in the place of the standing idle.
@@ -99,6 +112,10 @@ pub const TRIGGERS: [(&str, f32); 2] = [("_t1", 0.5), ("_t2", 1.5)];
 pub const TRIGGER_SOUND: (&str, f32) = ("SoundPlay.NPCHumanBlacksmithHammer", 1.0);
 /// The variable of `AnimVar`, and its value.
 pub const ANIM_VAR: (&str, i32) = ("PTSF_FnisVar", 7);
+/// The variable of `-AV` in `fu_av`: off, but while the actor sits.
+pub const SEATED: &str = "PTSF_FnisSeated";
+/// The variable of the game that FNIS switches off if a furniture lifts the actor.
+pub const FOOT_IK: &str = "bHumanoidFootIKEnable";
 
 /// The namespace and events of the mod FNIS Flyer, as its list has them. Nothing else of that mod is used.
 ///
@@ -124,10 +141,11 @@ pub mod alternate {
     pub const REPLACES: &str = "mt_idle.hkx";
     /// What each slot shows.
     pub const SLOTS: [&str; 2] = ["flaps both arms as a bird, and sways", "leans far back and spins, both arms up"];
+    pub const OF_GAME: &str = "the idle of the game";
 }
 
 impl Kind {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 26] = [
         Self::B,
         Self::Md,
         Self::Rd,
@@ -142,8 +160,13 @@ impl Kind {
         Self::Ofa,
         Self::Fu,
         Self::Fuo,
+        Self::FuAv,
+        Self::FuH,
+        Self::FuSt,
+        Self::FuLift,
         Self::Ch,
         Self::Pa,
+        Self::PaO,
         Self::Km,
         Self::AnimVar,
         Self::Aa,
@@ -169,8 +192,13 @@ impl Kind {
             Self::Ofa => "ofa",
             Self::Fu => "fu",
             Self::Fuo => "fuo",
+            Self::FuAv => "fu_av",
+            Self::FuH => "fu_h",
+            Self::FuSt => "fu_st",
+            Self::FuLift => "fu_lift",
             Self::Ch => "ch",
             Self::Pa => "pa",
+            Self::PaO => "pa_o",
             Self::Km => "km",
             Self::AnimVar => "AnimVar",
             Self::Aa => "AA",
@@ -196,10 +224,10 @@ impl Kind {
             Self::So => ListKind::SequenceObject,
             Self::O => ListKind::Object,
             Self::Ofa => ListKind::OffsetArm,
-            Self::Fu => ListKind::Furniture,
+            Self::Fu | Self::FuAv | Self::FuH | Self::FuSt | Self::FuLift => ListKind::Furniture,
             Self::Fuo => ListKind::FurnitureObject,
             Self::Ch => ListKind::Chair,
-            Self::Pa => ListKind::Paired,
+            Self::Pa | Self::PaO => ListKind::Paired,
             Self::Km => ListKind::KillMove,
             Self::AnimVar | Self::Aa => return None,
         })
@@ -211,9 +239,39 @@ impl Kind {
     #[must_use]
     pub const fn object(self, step: usize) -> Option<&'static str> {
         match (self, step) {
-            (Self::O, _) => Some(ANIM_OBJECT),
-            (Self::Ch, 0) | (Self::Fu, 2) => Some(FOOD),
+            (Self::O | Self::PaO, _) => Some(ANIM_OBJECT),
+            (Self::Ch, 0) | (Self::Fu | Self::FuSt, 2) => Some(FOOD),
             (Self::Fu, 1) | (Self::Fuo, 1 | 2) => Some(TANKARD),
+            _ => None,
+        }
+    }
+
+    /// The `AnimObject` of the second actor.
+    #[must_use]
+    pub const fn object_of_second(self) -> Option<&'static str> {
+        match self {
+            Self::PaO => Some(TANKARD),
+            _ => None,
+        }
+    }
+
+    /// The options of a step that its other fields do not say.
+    #[must_use]
+    pub fn options(self, step: usize) -> Vec<StepOption> {
+        match (self, step) {
+            (Self::FuAv, 1) => vec![StepOption::Active(SEATED.to_owned())],
+            (Self::FuH, 1) => vec![StepOption::HeadTracking],
+            (Self::FuSt, 2) => vec![StepOption::Sticky],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The variable that the patcher switches while the actor sits, and if it is on then.
+    #[must_use]
+    pub const fn active_variable(self) -> Option<(&'static str, bool)> {
+        match self {
+            Self::FuAv => Some((SEATED, true)),
+            Self::FuLift => Some((FOOT_IK, false)),
             _ => None,
         }
     }
@@ -230,6 +288,10 @@ impl Kind {
             }
             Self::Rd | Self::RdZ => {
                 Some(Motion { moves: vec![STAY], turns: vec![(1.25, 90.0), (2.5, 0.0), (3.0, 0.0)] })
+            }
+            // More than 1 upwards is lifted, for FNIS. Hardly to be seen, and down again: only the variable is tested.
+            Self::FuLift => {
+                Some(Motion { moves: vec![(1.5, [0.0, 0.0, 2.0]), (3.0, [0.0; 3])], turns: vec![(3.0, 0.0)] })
             }
             Self::FlyerB | Self::FlyerS => Some(Motion {
                 moves: vec![(1.25, [0.0, 60.0, 0.0]), (2.5, [0.0; 3]), STAY],
@@ -254,11 +316,12 @@ impl Kind {
             | Self::Bsa
             | Self::Ofa
             | Self::Pa
+            | Self::PaO
             | Self::Km
             | Self::FlyerB => 1,
             Self::S | Self::So | Self::FlyerS => 2,
             Self::Aa => alternate::SLOTS.len(),
-            Self::Fu | Self::Fuo => 3,
+            Self::Fu | Self::Fuo | Self::FuAv | Self::FuH | Self::FuSt | Self::FuLift => 3,
             Self::Ch => 4,
             Self::AnimVar => 0,
         }
@@ -268,9 +331,9 @@ impl Kind {
     pub const fn test(self) -> Test {
         match self {
             Self::Ofa => Test::Look,
-            Self::Fu | Self::Fuo => Test::Furniture,
+            Self::Fu | Self::Fuo | Self::FuAv | Self::FuH | Self::FuSt | Self::FuLift => Test::Furniture,
             Self::Ch => Test::Chair,
-            Self::Pa | Self::Km => Test::Paired,
+            Self::Pa | Self::PaO | Self::Km => Test::Paired,
             Self::AnimVar => Test::Variable,
             Self::Aa => Test::Alternate,
             _ => Test::Event,
@@ -290,9 +353,21 @@ impl Kind {
         matches!(self, Self::FlyerB | Self::FlyerS)
     }
 
+    /// `fu`, `fuo`: sits down, sits, gets up.
+    #[must_use]
+    pub const fn is_furniture(self) -> bool {
+        matches!(self.test(), Test::Furniture)
+    }
+
     #[must_use]
     pub const fn is_paired(self) -> bool {
-        matches!(self, Self::Pa | Self::Km)
+        matches!(self, Self::Pa | Self::PaO | Self::Km)
+    }
+
+    /// Is it another kind with an option that few mods use? These are a mod of their own: see `part_of`.
+    #[must_use]
+    pub const fn is_with_option(self) -> bool {
+        matches!(self, Self::FuAv | Self::FuH | Self::FuSt | Self::FuLift | Self::PaO)
     }
 
     /// What it looks like, for the actor.
@@ -315,10 +390,18 @@ impl Kind {
             Self::Fuo => {
                 "sits down on the chair with empty hands, both arms up with a tankard, gets up with it, empty hands"
             }
+            Self::FuAv | Self::FuLift => "sits down on the chair, both arms up, gets up",
+            Self::FuH => {
+                "sits down on the chair; its head follows you as it sits there, but not as it sits down and gets up"
+            }
+            Self::FuSt => "sits down on the chair, gets up with bread, and still has it as it stands",
             Self::Ch => {
                 "sitting on the chair, eats bread once; then in any order: eats twice, left arm up, both arms to the sides"
             }
             Self::Pa => "both turn once around themselves with raised arms, as in a dance",
+            Self::PaO => {
+                "both turn once around themselves with raised arms: the first with a dagger, the second with a tankard"
+            }
             Self::Km => "the human strikes forward, the other falls over and stays down",
             Self::AnimVar => "nothing: the variable is read",
             Self::Aa => "stands as usual, then flaps both arms as a bird and sways, then leans far back and spins",
@@ -453,9 +536,9 @@ const SIT_EAT: Pose<'_> =
 #[must_use]
 pub const fn seat_poses(kind: Kind, step: usize) -> Option<&'static [(f32, Pose<'static>)]> {
     Some(match (kind, step) {
-        (Kind::Fu | Kind::Fuo, 0) => &[(0.0, STAND), (1.5, SIT), (3.0, SIT_ARMS_UP)],
-        (Kind::Fu | Kind::Fuo, 1) => &[(0.0, SIT_ARMS_UP), (1.5, SIT), (3.0, SIT_ARMS_UP)],
-        (Kind::Fu | Kind::Fuo, _) => &[(0.0, SIT_ARMS_UP), (1.0, SIT), (2.5, STAND)],
+        (_, 0) if kind.is_furniture() => &[(0.0, STAND), (1.5, SIT), (3.0, SIT_ARMS_UP)],
+        (_, 1) if kind.is_furniture() => &[(0.0, SIT_ARMS_UP), (1.5, SIT), (3.0, SIT_ARMS_UP)],
+        (_, _) if kind.is_furniture() => &[(0.0, SIT_ARMS_UP), (1.0, SIT), (2.5, STAND)],
         (Kind::Ch, 0) => &[(0.0, SIT), (1.0, SIT_EAT), (2.0, SIT_EAT), (3.0, SIT)],
         (Kind::Ch, 1) => {
             &[(0.0, SIT), (0.6, SIT_EAT), (1.0, SIT_EAT), (1.5, SIT), (2.1, SIT_EAT), (2.5, SIT_EAT), (3.0, SIT)]

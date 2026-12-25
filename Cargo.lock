@@ -381,6 +381,7 @@ dependencies = [
  "papyrus_pex",
  "rig",
  "rig_hkx",
+ "serde_json",
 ]
 
 [[package]]

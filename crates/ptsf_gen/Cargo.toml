@@ -16,6 +16,7 @@ papyrus_compiler   = { workspace = true }
 papyrus_decompiler = { workspace = true }
 papyrus_pex        = { workspace = true }
 rig                = { workspace = true }
+serde_json         = { workspace = true }
 
 [dev-dependencies]
 hkx     = { workspace = true }

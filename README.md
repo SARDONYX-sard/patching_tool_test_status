@@ -12,6 +12,7 @@ crates/patch_gen       the program: writes the animations of a mod as FNIS, Neme
 crates/behavior_patch  the library that it uses
 crates/ptsf_gen        the test mod: which tests there are, the plugin, the fomod. The command `dist` of `patch_gen`
 scripts                the Papyrus scripts of the test mod
+locales                the texts of the test mod in other languages
 ```
 
 ## patch_gen
@@ -63,6 +64,15 @@ Needs Windows and Skyrim SE. Not the Creation Kit: the scripts are compiled by [
 cargo dist   # writes dist/, an fomod: zip it, and install it with a mod manager. `cargo dist --help` has options
 ```
 
+### Languages
+
+The explanations in the game are in English, or in a language of `locales`: `ja-JP.json` is Japanese. The installer asks
+for it. To add one, copy a file, name it e.g. `de-DE.json`, and translate its values; the keys are the English texts.
+`cargo dist` makes a plugin of each file, and tells which texts are not translated or not used anymore. The results
+(`OK`, `NG (...)`) and the log are always in English. The game needs a font with the letters of the language.
+
+### Patchers
+
 It is made for these versions; others may give other results:
 
 | Patcher | Version |
@@ -80,6 +90,9 @@ that reads them can read, and what stops one of them is an option of its own in 
 | Pandora Nemesis syntax | Nemesis (ERR 2004) |
 | FNIS RD in degrees (`RD 1.25 90`) | Nemesis (ERR 1088) |
 | Creature pa and km | FNIS |
+
+`FNIS options` (`fu` with `-AV`, `-h`, `-st` or a lifting `MD`, and `pa` with `AnimObject/2`) is an option of its own too:
+it was not tried with Nemesis. Pandora does not know `-AV`, and takes `AnimObject/2` as a name.
 
 What Nemesis (v0.84-beta) does not do, so that these tests are NG with it:
 

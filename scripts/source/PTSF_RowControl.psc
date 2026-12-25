@@ -13,6 +13,12 @@ Message Property Menu Auto
 {Its buttons: the default tests in turn, then each test (if Choices is not 0), then results, then close}
 Int Property Choices = 0 Auto
 {How many tests can be chosen}
+String Property ResetText Auto
+{Shown after the reset}
+String Property PlayText Auto
+{With PlaysAll: shown when it begins}
+String Property StopText Auto
+{With PlaysAll: shown when it is stopped}
 
 Bool Property PlaysAll = False Auto
 {Plays all actors in turn: each one starts when the one before it has its result. Then it shows the results}
@@ -29,7 +35,7 @@ Event OnActivate(ObjectReference akActionRef)
 	EndIf
 	If playing
 		playing = False
-		Debug.Notification(RowName + ": stops after this one")
+		Debug.Notification(RowName + ": " + StopText)
 		Return
 	EndIf
 	If busy
@@ -50,7 +56,7 @@ EndEvent
 
 Function PlayRow()
 	playing = True
-	Debug.Notification(RowName + ": all in turn. Activate the chain again to stop")
+	Debug.Notification(RowName + ": " + PlayText)
 	Int position = 0
 	While playing && position < Actors.Length
 		PTSF_TestActor test = Actors[position] as PTSF_TestActor
@@ -117,7 +123,7 @@ Function ResetRow()
 		EndIf
 		position += 1
 	EndWhile
-	Debug.Notification(RowName + ": reset, all stand still")
+	Debug.Notification(RowName + ": " + ResetText)
 EndFunction
 
 ; A line for each actor. In more than one box if there are many: a box has room for about 8.

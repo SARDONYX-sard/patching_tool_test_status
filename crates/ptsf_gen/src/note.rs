@@ -5,14 +5,16 @@ use behavior_patch::fnis;
 
 use crate::{
     kind::{Kind, Test},
+    locale::Locale,
     spec::{Broken, Case, Format},
 };
 
 /// The note of a case.
 #[must_use]
-pub fn note(case: &Case) -> String {
-    let mut lines = vec![syntax(case), format!("Look for: {}", case.motion())];
-    lines.extend(of_kind(case).into_iter().chain(of_format(case)).map(str::to_owned));
+pub fn note(case: &Case, locale: &Locale) -> String {
+    const LOOK_FOR: &str = "Look for";
+    let mut lines = vec![syntax(case), format!("{}: {}", locale.get(LOOK_FOR), locale.get(case.motion()))];
+    lines.extend(of_kind(case).into_iter().chain(of_format(case)).map(|text| locale.get(text).to_owned()));
     lines.join("\n")
 }
 
@@ -20,7 +22,7 @@ pub fn note(case: &Case) -> String {
 fn syntax(case: &Case) -> String {
     if case.format == Format::Fnis {
         // The motion of each step of a sequence is the same: once is enough, a message box has not much room.
-        let mut lines = fnis::lines(&case.fnis_entry().what);
+        let mut lines: Vec<String> = case.fnis_entries().iter().flat_map(|entry| fnis::lines(&entry.what)).collect();
         let mut shown = std::collections::HashSet::new();
         lines.retain(|line| shown.insert(line.clone()));
         return lines.join("\n");
@@ -50,11 +52,15 @@ const NOT_PANDORA: &str = "Pandora does not read the MD and RD lines of FNIS lis
 fn of_kind(case: &Case) -> Vec<&'static str> {
     let is_fnis = case.format == Format::Fnis;
     match case.broken {
-        Some(Broken::NoFile) => return vec!["Broken on purpose: the file is missing. A patcher may stop at it."],
+        Some(Broken::NoFile) => {
+            return vec!["Broken on purpose: the file is missing. A patcher may stop at it."];
+        }
         Some(Broken::NoAnimationPath) => {
             return vec!["Broken on purpose: not in animationNames. The events come, but nothing moves."];
         }
-        Some(Broken::NoTransition) => return vec!["Broken on purpose: no transition. NG is right."],
+        Some(Broken::NoTransition) => {
+            return vec!["Broken on purpose: no transition. NG is right."];
+        }
         None => {}
     }
     match case.kind {
@@ -110,12 +116,30 @@ fn of_kind(case: &Case) -> Vec<&'static str> {
             "The Idles of the plugin have the events. Without a furniture nothing would play.",
             "The second and the third animation have the same object, so it stays in between, and goes at the end.",
         ],
+        Kind::FuAv => vec![
+            "OK only if the script reads PTSF_FnisSeated as on while the actor sits. FNIS adds the variable to mt_behavior for -AV.",
+            "NG with Pandora: it does not know -AV.",
+        ],
+        Kind::FuH => vec![
+            "Head tracking is off in the whole furniture; with -h in one animation, only in the others. Walk around the chair.",
+        ],
+        Kind::FuSt => {
+            vec!["-st of the last animation: AnimObjectUnequip is not sent at its end. Empty hands after it: NG."]
+        }
+        Kind::FuLift => vec![
+            "An MD with z more than 1 lifts the actor, so FNIS switches bHumanoidFootIKEnable off: else the feet are pulled to the ground. OK if the script reads it as off.",
+        ],
+        Kind::PaO => vec![
+            "AnimObjects of pa and km are of the first actor, or with /1; with /2 of the second. Both in one hand, or none: NG.",
+        ],
         Kind::Ch => vec!["Sent while sitting. After the first animation the others come by chance. IdleStop ends it."],
         Kind::Pa | Kind::Km => vec![
             "An Idle with pa_EVENT starts it; the game sends EVENT to the target.",
             "Both actors need the file in an animation set (animationsetdatasinglefile): else they only stand or fall.",
         ],
-        Kind::AnimVar => vec!["A variable of 0_master. Scripts read it with GetAnimationVariableInt."],
+        Kind::AnimVar => vec![
+            "The behavior of the mod has the variable; d-merge adds it to 0_master too. Scripts read it with GetAnimationVariableInt.",
+        ],
         Kind::FlyerB | Kind::FlyerS => vec![
             "MD and RD are found by the NAME OF THE CLIP, FNISFlyer_file. If the arm moves but the actor stays, the patcher wrote another name, and FNIS Flyer cannot fly. So with Pandora, which does not read them.",
         ],
@@ -135,7 +159,7 @@ fn of_format(case: &Case) -> Vec<&'static str> {
     match case.format {
         Format::Fnis if case.is_creature_pair() => vec!["Lines of creatures for pa and km: only d-merge reads them."],
         Format::Fnis if case.kind.is_flyer() || matches!(case.kind.test(), Test::Variable | Test::Alternate) => vec![],
-        Format::Fnis if case.kind == Kind::Pa => {
+        Format::Fnis if matches!(case.kind, Kind::Pa | Kind::PaO) => {
             vec!["NG with Nemesis: it adds the animations of km to an animation set, but not those of pa."]
         }
         Format::Fnis if has_way_back => vec![FNIS_WAY_BACK],
@@ -162,10 +186,16 @@ mod tests {
 
     #[test]
     fn a_message_box_can_show_all_notes() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+        let locales = Locale::read_all(&folder).unwrap();
         for case in crate::all_cases() {
-            let note = note(&case);
-            assert!(note.len() < 700 && note.lines().count() <= 10, "{}: {note}", case.label());
-            assert!(!note.contains(['<', '>']) && note.is_ascii(), "{}: {note}", case.label());
+            for locale in &locales {
+                let note = note(&case, locale);
+                // The letters of Japanese are twice as wide.
+                let width: usize = note.chars().map(|letter| if letter.is_ascii() { 1 } else { 2 }).sum();
+                assert!(width < 700 && note.lines().count() <= 10, "{}: {width} {note}", case.label());
+                assert!(!note.contains(['<', '>']), "{}: {note}", case.label());
+            }
         }
     }
 
@@ -173,6 +203,7 @@ mod tests {
     fn the_syntax_is_that_of_the_list() {
         let case = Case { species: &crate::spec::CHARACTER, format: Format::Fnis, kind: Kind::O, broken: None };
         let line = "o -a,TPTSF_Fnis_o_done/2.70 PTSF_Fnis_o ptsf_fnis_o.hkx AnimObjectIronDagger\n";
-        assert!(note(&case).starts_with(line), "{}", note(&case));
+        let note = note(&case, &Locale::english());
+        assert!(note.starts_with(line), "{note}");
     }
 }

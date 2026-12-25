@@ -13,11 +13,13 @@
 //!   |    |    |     pa, km of a human and a creature of the DLCs      FNIS pairs, DLC creatures (activate)
 //!   |    |    |     pa, km of a human and an animal, a machine        FNIS pairs, animals (activate)
 //!   |    |    |     pa, km of two humans, of a human and a creature   FNIS pairs (activate)
+//!   |    |    |     fu_av fu_h fu_st fu_lift                         FNIS, options of fu: with a chair
 //!   |    |    |     o so ofa fu fuo ch AnimVar AA                FNIS, humans only; fu fuo ch: with a chair
 //!   |    |    |     character (male) (female) troll draugr ...   FNIS: b and s in turn, or what the menu chose
 //!            ^ the player, looking along +Y
 //!
-//! TES4            masters Skyrim.esm, Dawnguard.esm, Dragonborn.esm, not localized (names are plain text)
+//! TES4            masters Skyrim.esm, Dawnguard.esm, Dragonborn.esm, not localized: each language has a plugin
+//!                 of its own, with its texts as UTF-8
 //! KYWD, FURN      PTSF_Furniture_fu, _fuo              a chair with a keyword of its own
 //! ACTI            PTSF_<row>_Reset, _Menu, _StartAll or _PlayAll    script PTSF_RowControl { Actors, RowName, Menu, ... }
 //! MESG            PTSF_<row>_Message
@@ -34,6 +36,7 @@ use std::fmt::Write as _;
 
 use crate::{
     kind::{ANIM_VAR, Kind, Test, alternate, second_actor_forward},
+    locale::Locale,
     note,
     spec::{CHARACTER, Case, Format, Template},
 };
@@ -155,12 +158,14 @@ fn vmad(script: &str, properties: &[(&str, Property<'_>)]) -> Vec<u8> {
 }
 
 /// XML of the crate `esp`.
-struct Xml {
+struct Xml<'a> {
     out: String,
     depth: usize,
+    /// Of the texts for people.
+    locale: &'a Locale,
 }
 
-impl Xml {
+impl Xml<'_> {
     fn line(&mut self, text: impl std::fmt::Display) {
         let _ = writeln!(self.out, "{:indent$}{text}", "", indent = self.depth.saturating_mul(2));
     }
@@ -212,7 +217,7 @@ struct RowKind {
 const FNIS_OF_ALL: [Kind; 4] = [Kind::B, Kind::S, Kind::Md, Kind::Rd];
 
 /// The rows, from the player on. Each case is in one of them.
-const ROWS: [RowKind; 12] = [
+const ROWS: [RowKind; 13] = [
     RowKind {
         tag: "Fnis",
         name: "FNIS",
@@ -232,7 +237,16 @@ const ROWS: [RowKind; 12] = [
                 && case.format == Format::Fnis
                 && !FNIS_OF_ALL.contains(&case.kind)
                 && !case.kind.is_paired()
+                && !case.kind.is_with_option()
         },
+    },
+    RowKind {
+        tag: "FnisFu",
+        name: "FNIS, options of fu",
+        repeats: true,
+        choices: &[],
+        default_tests: 1,
+        has: |case| case.broken.is_none() && case.kind.is_with_option() && !case.kind.is_paired(),
     },
     RowKind {
         tag: "Pairs",
@@ -431,7 +445,7 @@ impl TestActor<'_> {
 
 /// The plugin as the XML of the crate `esp`. `cases`: those to place, in the rows of [`ROWS`].
 #[must_use]
-pub fn xml(cases: &[Case]) -> String {
+pub fn xml(cases: &[Case], locale: &Locale) -> String {
     let mut next_id = FIRST_FORM;
     let mut new_id = || {
         let id = next_id;
@@ -445,7 +459,7 @@ pub fn xml(cases: &[Case]) -> String {
     let floor_ids: Vec<(u32, [f32; 3])> =
         floor_positions(actors()).into_iter().map(|position| (new_id(), position)).collect();
 
-    let mut xml = Xml { out: String::new(), depth: 0 };
+    let mut xml = Xml { out: String::new(), depth: 0, locale };
     xml.line("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
     xml.line("<plugin>");
     xml.depth = 1;
@@ -540,7 +554,7 @@ pub fn xml(cases: &[Case]) -> String {
 /// The flag of references that scripts and links point to.
 const PERSISTENT: u32 = 0x400;
 
-fn place_actor(xml: &mut Xml, actor: &TestActor<'_>) {
+fn place_actor(xml: &mut Xml<'_>, actor: &TestActor<'_>) {
     /// From the middle of a chair to who will sit on it.
     const BEFORE_SEAT: f32 = 60.0;
     const BEHIND_SEAT: f32 = 150.0;
@@ -574,61 +588,74 @@ fn place_actor(xml: &mut Xml, actor: &TestActor<'_>) {
 }
 
 /// The chains of a row: one resets it, one shows its menu, and one starts all of it.
-fn chains(xml: &mut Xml, row: &Row<'_>) {
+fn chains(xml: &mut Xml<'_>, row: &Row<'_>) {
+    const RESET: &str = "Reset";
+    const MENU: &str = "Choose, results";
+    const START_ALL: &str = "Start all together, repeating";
+    const PLAY_ALL: &str = "Play all in turn";
+    /// What the script tells, after the name of the row.
+    const HAS_RESET: &str = "reset, all stand still";
+    const PLAYS: &str = "all in turn. Activate the chain again to stop";
+    const STOPS: &str = "stops after this one";
+
+    let locale = xml.locale;
+    let row_name = locale.get(row.kind.name);
     let references: Vec<u32> = row.actors.iter().map(|actor| actor.reference).collect();
-    let common = || vec![("Actors", Property::Objects(&references)), ("RowName", Property::Text(row.kind.name))];
+    let common = || {
+        vec![
+            ("Actors", Property::Objects(&references)),
+            ("RowName", Property::Text(row_name)),
+            ("ResetText", Property::Text(locale.get(HAS_RESET))),
+        ]
+    };
     let mut with_menu = common();
     with_menu.push(("Menu", Property::Object(row.message)));
     with_menu.push(("Choices", Property::Int(i32::try_from(row.kind.choices.len()).unwrap_or(0))));
 
-    let (tag, name, property) = if row.kind.repeats {
-        ("StartAll", "Start all together, repeating", "StartsAll")
-    } else {
-        ("PlayAll", "Play all in turn", "PlaysAll")
-    };
+    let (tag, name, property) =
+        if row.kind.repeats { ("StartAll", START_ALL, "StartsAll") } else { ("PlayAll", PLAY_ALL, "PlaysAll") };
     let mut starts = common();
-    starts.push((property, Property::Bool(true)));
+    starts.extend([
+        (property, Property::Bool(true)),
+        ("PlayText", Property::Text(locale.get(PLAYS))),
+        ("StopText", Property::Text(locale.get(STOPS))),
+    ]);
 
-    let chains = [
-        (&row.reset, "Reset", "Reset", common()),
-        (&row.menu, "Menu", "Choose, results", with_menu),
-        (&row.start, tag, name, starts),
-    ];
+    let chains =
+        [(&row.reset, "Reset", RESET, common()), (&row.menu, "Menu", MENU, with_menu), (&row.start, tag, name, starts)];
     for (chain, tag, name, properties) in chains {
         xml.open_record("ACTI", chain.base, 0);
         xml.text("EDID", &format!("PTSF_{}_{tag}", row.kind.tag));
         xml.data("VMAD", &vmad("PTSF_RowControl", &properties));
         xml.data("OBND", &Bytes::default().i16(-8).i16(-8).i16(-40).i16(8).i16(8).i16(0).0);
-        xml.text("FULL", &format!("{name}: {}", row.kind.name));
+        xml.text("FULL", &format!("{}: {row_name}", locale.get(name)));
         xml.text("MODL", CHAIN_MODEL);
         xml.close("record");
     }
 }
 
 /// The menu of a row: the buttons in the order that the script `PTSF_RowControl` expects.
-fn message(xml: &mut Xml, row: &Row<'_>) {
+fn message(xml: &mut Xml<'_>, row: &Row<'_>) {
+    const QUESTION: &str =
+        "what should the row do?\n(Activate an actor for its notes, sneaking if it plays only then.)";
+    let locale = xml.locale;
     xml.open_record("MESG", row.message, 0);
     xml.text("EDID", &format!("PTSF_{}_Message", row.kind.tag));
-    xml.text(
-        "DESC",
-        &format!(
-            "{}: what should the row do?\n(Activate an actor for its notes, sneaking if it plays only then.)",
-            row.kind.name
-        ),
-    );
+    xml.text("DESC", &format!("{}: {}", locale.get(row.kind.name), locale.get(QUESTION)));
     xml.text("FULL", "Patching Tool Test Status");
     xml.data("INAM", &[0; 4]);
     xml.data("DNAM", &Bytes::default().u32(1).0); // a message box
     if !row.kind.choices.is_empty() {
         let names = row.kind.choices.iter().map(|kind| kind.name());
         let in_turn: Vec<&str> = names.clone().take(usize::try_from(row.kind.default_tests).unwrap_or(1)).collect();
-        xml.text("ITXT", &format!("{} in turn", in_turn.join(", ")));
+        let in_turn = in_turn.join(", ");
+        xml.text("ITXT", &locale.get("{} in turn").replacen("{}", &in_turn, 1));
         for name in names {
-            xml.text("ITXT", &format!("Only {name}"));
+            xml.text("ITXT", &locale.get("Only {}").replacen("{}", name, 1));
         }
     }
-    xml.text("ITXT", "Results");
-    xml.text("ITXT", "Close");
+    xml.text("ITXT", locale.get("Results"));
+    xml.text("ITXT", locale.get("Close"));
     xml.close("record");
 }
 
@@ -741,7 +768,7 @@ fn floor_positions<'a>(actors: impl Iterator<Item = &'a TestActor<'a>>) -> Vec<[
     tiles
 }
 
-fn header(xml: &mut Xml, next_id: u32) {
+fn header(xml: &mut Xml<'_>, next_id: u32) {
     xml.open_record("TES4", 0, 0);
     // version 1.7, number of records (the game does not need it to be right), next object id
     xml.data("HEDR", &Bytes::default().f32(1.7).u32(0).u32(next_id & 0x00FF_FFFF).0);
@@ -754,7 +781,12 @@ fn header(xml: &mut Xml, next_id: u32) {
     xml.close("record");
 }
 
-fn npc(xml: &mut Xml, actor: &TestActor<'_>) {
+fn npc(xml: &mut Xml<'_>, actor: &TestActor<'_>) {
+    const OFFSET_HELP: &str =
+        "Walk around: your right arm must stay forward while the legs walk. Activate this actor again to stop.";
+    const OFFSET_OFF: &str = "The offset arm is off";
+
+    let locale = xml.locale;
     let case = actor.case();
     let template = actor.template;
     xml.open_record("NPC_", actor.base, 0);
@@ -762,9 +794,9 @@ fn npc(xml: &mut Xml, actor: &TestActor<'_>) {
     let of_each = |text: fn(&Case) -> String| actor.cases.iter().map(|case| text(case)).collect::<Vec<_>>();
     let tests = of_each(|case| case.kind.name().to_owned());
     let (starts, dones) = (of_each(Case::start_event), of_each(Case::done_event));
-    let expected = of_each(|case| case.motion().to_owned());
+    let expected = actor.cases.iter().map(|case| locale.get(case.motion()).to_owned()).collect::<Vec<_>>();
     let label = actor.name();
-    let notes = of_each(note::note);
+    let notes = actor.cases.iter().map(|case| note::note(case, locale)).collect::<Vec<_>>();
     let triggers = case.trigger_events();
     // A sequence has a clip for each step.
     let longest = actor.cases.iter().map(|case| case.kind.steps()).max().unwrap_or(1);
@@ -781,7 +813,7 @@ fn npc(xml: &mut Xml, actor: &TestActor<'_>) {
     // themselves, nobody knows when to look.
     let repeats = actor.row.repeats && !matches!(mode, "offset" | "variable" | "alternate");
     let timeout = crate::spec::DURATION * f32::from(u8::try_from(longest).unwrap_or(1)) + 3.0;
-    let slots = alternate::SLOTS.map(str::to_owned);
+    let slots = alternate::SLOTS.map(|slot| locale.get(slot).to_owned());
     let restart = Case { kind: Kind::B, ..*case }.start_event();
     let mut properties = vec![
         ("Label", Property::Text(&label)),
@@ -828,12 +860,21 @@ fn npc(xml: &mut Xml, actor: &TestActor<'_>) {
         properties.push(("VariableName", Property::Text(name)));
         properties.push(("VariableValue", Property::Int(value)));
     }
+    if let Some((name, is_on)) = case.kind.active_variable() {
+        properties.push(("ActiveVariable", Property::Text(name)));
+        properties.push(("ActiveValue", Property::Bool(is_on)));
+    }
+    if case.kind.test() == Test::Look {
+        properties.push(("OffsetHelp", Property::Text(locale.get(OFFSET_HELP))));
+        properties.push(("OffsetOff", Property::Text(locale.get(OFFSET_OFF))));
+    }
     if case.kind.test() == Test::Alternate {
         properties.extend([
             ("AltPrefix", Property::Text(alternate::PREFIX)),
             ("AltGroup", Property::Text(alternate::GROUP)),
             ("AltGroupID", Property::Int(alternate::GROUP_ID)),
             ("AltSlots", Property::Texts(&slots)),
+            ("AltOfGame", Property::Text(locale.get(alternate::OF_GAME))),
             ("AltRestart", Property::Text(&restart)),
         ]);
     }
@@ -846,7 +887,7 @@ fn npc(xml: &mut Xml, actor: &TestActor<'_>) {
 /// The fields of a test actor after `OBND`: made from a template, not aggressive.
 ///
 /// `essential`: does it survive all? `sits`: does it use its linked reference?
-fn npc_fields(xml: &mut Xml, template: &Template, name: &str, essential: bool, sits: bool) {
+fn npc_fields(xml: &mut Xml<'_>, template: &Template, name: &str, essential: bool, sits: bool) {
     // What the template gives: traits, stats, spells, inventory, attack data, keywords. Not the factions,
     // AI, packages, script and base data: those are the test's own.
     const USE_TEMPLATE: u16 = 0x0001 | 0x0002 | 0x0008 | 0x0100 | 0x0800 | 0x1000;
@@ -912,7 +953,7 @@ struct Place {
 }
 
 /// An Idle of `0_master`. `event`: none for one that only holds others.
-fn idle(xml: &mut Xml, id: u32, name: &str, event: Option<&str>, place: Place, data: [u8; 6], when: &[Condition]) {
+fn idle(xml: &mut Xml<'_>, id: u32, name: &str, event: Option<&str>, place: Place, data: [u8; 6], when: &[Condition]) {
     xml.open_record("IDLE", id, 0);
     xml.text("EDID", &format!("PTSF_Idle_{name}"));
     for condition in when {
@@ -933,7 +974,7 @@ fn idle(xml: &mut Xml, id: u32, name: &str, event: Option<&str>, place: Place, d
 /// As `pa_HugA` of the game, in all of its fields. FNIS makes two states of a line: `pa_<event>` for the
 /// first actor and `<event>` for the second. The Idle has the event of the first; the game sends the other,
 /// without `pa_`, to the target.
-fn pair_idle(xml: &mut Xml, case: &Case, id: u32) {
+fn pair_idle(xml: &mut Xml<'_>, case: &Case, id: u32) {
     let event = format!("pa_{}", case.start_event());
     idle(xml, id, &case.start_event(), Some(&event), Place::default(), [0, 0, 1, 0x43, 0, 0], &[]);
 }
@@ -952,7 +993,7 @@ fn pair_idle(xml: &mut Xml, case: &Case, id: u32) {
 ///
 /// `Instant` is not the loop (`PTSF_Fnis_fu2`): FNIS sends `IdleChairSitting` only as the first animation is
 /// left. An actor that starts with the loop does not sit for the game (`GetSitting` stays 0).
-fn furniture_idles(xml: &mut Xml, case: &Case, furniture: &Furniture) {
+fn furniture_idles(xml: &mut Xml<'_>, case: &Case, furniture: &Furniture) {
     let name = |part: &str| format!("{}_{part}", case.start_event());
     let [root, instant, enter, exit] = furniture.idles;
     let sitting = |operator, value| Condition { operator, ..Condition::new(Condition::GET_SITTING, value) };
@@ -974,7 +1015,7 @@ fn furniture_idles(xml: &mut Xml, case: &Case, furniture: &Furniture) {
 }
 
 /// The chair of the game, with other keywords: `FurnitureSpecial` keeps the Idles of the chairs away.
-fn furniture_record(xml: &mut Xml, case: &Case, base: u32, furniture: &Furniture) {
+fn furniture_record(xml: &mut Xml<'_>, case: &Case, base: u32, furniture: &Furniture) {
     xml.open_record("FURN", base, 0);
     xml.text("EDID", &format!("PTSF_Furniture_{}", case.kind.name()));
     xml.data("OBND", &Bytes::default().i16(-32).i16(-20).i16(0).i16(32).i16(73).i16(98).0);
@@ -995,7 +1036,7 @@ fn furniture_record(xml: &mut Xml, case: &Case, base: u32, furniture: &Furniture
 
 /// The second actor of a pair: a human or a creature, without a script. A kill move kills it; the chain of
 /// the row brings it back.
-fn partner(xml: &mut Xml, actor: &TestActor<'_>, pair: &Pair) {
+fn partner(xml: &mut Xml<'_>, actor: &TestActor<'_>, pair: &Pair) {
     xml.open_record("NPC_", pair.base, 0);
     xml.text("EDID", &format!("{}_Partner", actor.editor_id()));
     xml.data("OBND", &[0; 12]);
@@ -1004,7 +1045,7 @@ fn partner(xml: &mut Xml, actor: &TestActor<'_>, pair: &Pair) {
     xml.close("record");
 }
 
-fn cell_record(xml: &mut Xml, cell: u32) {
+fn cell_record(xml: &mut Xml<'_>, cell: u32) {
     xml.open_record("CELL", cell, 0);
     xml.text("EDID", CELL_EDITOR_ID);
     xml.text("FULL", "Patching Tool Test Status");
@@ -1053,7 +1094,7 @@ fn cell_record(xml: &mut Xml, cell: u32) {
     xml.close("record");
 }
 
-fn reference(xml: &mut Xml, id: u32, flags: u32, base: u32, [x, y, z]: [f32; 3], rotation_z: f32) {
+fn reference(xml: &mut Xml<'_>, id: u32, flags: u32, base: u32, [x, y, z]: [f32; 3], rotation_z: f32) {
     xml.open_record("REFR", id, flags);
     xml.data("NAME", &Bytes::default().u32(base).0);
     xml.data("DATA", &Bytes::default().f32(x).f32(y).f32(z).f32(0.0).f32(0.0).f32(rotation_z).0);
@@ -1113,7 +1154,7 @@ mod tests {
         let [actor] = &pairs.actors[..] else { panic!("{} actors", pairs.actors.len()) };
         assert_eq!(actor.template.npc, CHARACTER.actors[0].npc);
         assert_eq!(actor.pair.as_ref().unwrap().template.npc, crate::spec::TROLL.actors[0].npc);
-        assert!(xml(&cases).contains("<text type=\"ENAM\">pa_PTSF_Fnis_troll_km</text>"));
+        assert!(xml(&cases, &Locale::english()).contains("<text type=\"ENAM\">pa_PTSF_Fnis_troll_km</text>"));
     }
 
     /// As those of a furniture that works in the game.
@@ -1129,12 +1170,27 @@ mod tests {
     #[test]
     fn the_plugin_is_written_and_read_again() {
         let cases = crate::spec::cases(&CHARACTER, &Kind::ALL, true);
-        let xml = xml(&cases);
-        let esp = to_esp(&xml).unwrap();
-        assert!(esp.starts_with(b"TES4"));
+        let xml = xml(&cases, &Locale::english());
+        assert!(xml.is_ascii());
+        assert!(to_esp(&xml).unwrap().starts_with(b"TES4"));
         for id in ["PTSF_Nem_character_male", "PTSF_Fnis_character_female", "PTSF_Pairs_character_km_male_Partner"] {
             assert!(xml.contains(&format!(">{id}<")), "{id}");
         }
         assert!(cases.iter().any(|case| case.format == Format::PandoraNemesis));
+    }
+
+    /// Fix `locales/*.json` if this fails.
+    #[test]
+    fn the_locales_have_all_texts_and_no_others() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+        let locales = Locale::read_all(&folder).unwrap();
+        let _ = crate::fomod::files(&locales);
+        for locale in &locales {
+            let esp = to_esp(&xml(&crate::all_cases(), locale)).unwrap();
+            let reset = locale.get("Reset").as_bytes();
+            assert!(esp.windows(reset.len()).any(|bytes| bytes == reset), "not UTF-8");
+            assert_eq!(locale.problems(), [""; 0]);
+        }
+        assert!(locales.len() > 1);
     }
 }

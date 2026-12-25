@@ -11,7 +11,7 @@ use behavior_patch::{
     Addition, Motion, Pair, PairKind, Play, Sent,
     actors::{self, ActorFiles},
     anim::Aim,
-    fnis::{self, Animation, Entry, Step, What},
+    fnis::{self, Animation, Entry, Step, StepOption, Value, What},
 };
 
 use crate::kind::{ANIM_OBJECT, ANIM_VAR, KNOWN, Kind, TRIGGER_SOUND, TRIGGERS, alternate, flyer};
@@ -129,16 +129,17 @@ pub struct GameAnimation {
 /// For the creatures whose character files no Nemesis patch can reach: an animation that stays in its place, and
 /// looks like no idle that the creature does by itself all the time.
 fn game_animation(species: &str) -> Option<GameAnimation> {
+    const THREATENS: &str = "threatens, moves forward and back";
     let (path, duration, motion) = match species {
         "troll" => ("SpecialIdle_H2H_Flail.HKX", 3.666_667, "flails its arms, moves forward and back"),
         "falmer" => ("IdleScratch1.HKX", 3.666_667, "scratches itself, moves forward and back"),
-        "giant" => ("AggroWarning1.HKX", 3.5, "threatens, moves forward and back"),
-        "spriggan" => ("AggroWarning.hkx", 2.133_333, "threatens, moves forward and back"),
+        "giant" => ("AggroWarning1.HKX", 3.5, THREATENS),
+        "spriggan" => ("AggroWarning.hkx", 2.133_333, THREATENS),
         "bear" => ("IdleShake.HKX", 1.666_667, "shakes itself, moves forward and back"),
-        "wolf" => ("AggroWarning1.hkx", 2.333_333, "threatens, moves forward and back"),
-        "sabrecat" => ("AggroWarning1.hkx", 3.333_333, "threatens, moves forward and back"),
-        "deer" => ("AggroWarning1.HKX", 2.666_667, "threatens, moves forward and back"),
-        "skeever" => ("AggroWarning1.hkx", 2.6, "threatens, moves forward and back"),
+        "wolf" => ("AggroWarning1.hkx", 2.333_333, THREATENS),
+        "sabrecat" => ("AggroWarning1.hkx", 3.333_333, THREATENS),
+        "deer" => ("AggroWarning1.HKX", 2.666_667, THREATENS),
+        "skeever" => ("AggroWarning1.hkx", 2.6, THREATENS),
         "chicken" => ("Idle_Fulbody1.HKX", 2.666_667, "moves its body, moves forward and back"),
         _ => return None,
     };
@@ -225,6 +226,8 @@ impl Case {
             (Format::Fnis, None) if self.is_creature_pair() => "PTSFCP".to_owned(),
             // A definition of another sort than those of the other kinds, as the mods with it have it.
             (Format::Fnis, _) if self.kind == Kind::Aa => "PTSFAA".to_owned(),
+            // Not known whether Nemesis can read them, so they are a mod of their own.
+            (Format::Fnis, _) if self.kind.is_with_option() => "PTSFOP".to_owned(),
             // Nemesis stops at it, so it is a mod of its own.
             (Format::Fnis, _) if self.kind == Kind::RdZ => "PTSFRZ".to_owned(),
             (Format::Fnis, _) if self.kind.is_flyer() => flyer::NAMESPACE.to_owned(),
@@ -372,19 +375,13 @@ impl Case {
         })
     }
 
-    /// For an FNIS list.
+    /// For an FNIS list: its definition, after the `AnimVar`s that it needs.
     #[must_use]
-    pub fn fnis_entry(&self) -> Entry {
+    pub fn fnis_entries(&self) -> Vec<Entry> {
         let what = match self.kind.list_kind() {
             Some(kind) => What::Animation(Animation {
                 kind,
-                steps: (0..self.kind.steps())
-                    .map(|step| Step {
-                        event: self.step_event(step),
-                        file: self.step_file(step),
-                        object: self.kind.object(step).map(str::to_owned),
-                    })
-                    .collect(),
+                steps: (0..self.kind.steps()).map(|step| self.step(step)).collect(),
                 duration: DURATION,
                 sends: if self.kind.has_done_trigger() { self.sends() } else { Vec::new() },
                 motion: self.motion_data(),
@@ -396,9 +393,26 @@ impl Case {
                 prefix: alternate::PREFIX.to_owned(),
                 groups: vec![(alternate::GROUP.to_owned(), alternate::SLOTS.len())],
             },
-            None => What::Variable { name: ANIM_VAR.0.to_owned(), value: ANIM_VAR.1 },
+            None => What::Variable { name: ANIM_VAR.0.to_owned(), value: Value::Int32(ANIM_VAR.1) },
         };
-        Entry { comment: format!("{} ({})", self.label(), self.motion()), what }
+
+        let options = (0..self.kind.steps()).flat_map(|step| self.kind.options(step));
+        let variables = options.filter_map(|option| match option {
+            StepOption::Active(name) => Some(What::Variable { name, value: Value::Bool(false) }),
+            _ => None,
+        });
+        let comment = format!("{} ({})", self.label(), self.motion());
+        variables.chain([what]).map(|what| Entry { comment: comment.clone(), what }).collect()
+    }
+
+    fn step(&self, step: usize) -> Step {
+        Step {
+            event: self.step_event(step),
+            file: self.step_file(step),
+            object: self.kind.object(step).map(str::to_owned),
+            object_of_second: self.kind.object_of_second().map(str::to_owned),
+            options: self.kind.options(step),
+        }
     }
 }
 
@@ -612,7 +626,7 @@ pub fn cases(species: &'static Species, kinds: &[Kind], broken: bool) -> Vec<Cas
         cases.push(Case { species, format: Format::Fnis, kind, broken: None });
     }
     for format in NEMESIS_PAIRS.into_iter().filter(|_| species.files.nemesis_knows_characters) {
-        let pairs = kinds.iter().filter(|kind| kind.is_paired());
+        let pairs = kinds.iter().filter(|kind| matches!(kind, Kind::Pa | Kind::Km));
         cases.extend(pairs.map(|&kind| Case { species, format, kind, broken: None }));
     }
     // Payloads and triggers in the other formats: for humans, who have the objects.

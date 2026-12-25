@@ -100,7 +100,10 @@ impl ListKind {
 
     /// Can its lines have an `AnimObject` here? Those of sequences would have to be in the behavior too.
     const fn has_objects(self) -> bool {
-        matches!(self, Self::Object | Self::Chair | Self::Furniture | Self::FurnitureObject)
+        matches!(
+            self,
+            Self::Object | Self::Chair | Self::Furniture | Self::FurnitureObject | Self::Paired | Self::KillMove
+        )
     }
 
     const fn is_paired(self) -> bool {
@@ -119,10 +122,10 @@ pub struct Entry {
 #[derive(Debug, Clone)]
 pub enum What {
     Animation(Animation),
-    /// `AnimVar`: a new variable of the graph.
+    /// `AnimVar`: a new variable of the graph, in the list and in the behavior.
     Variable {
         name: String,
-        value: i32,
+        value: Value,
     },
     /// `AAprefix`, `AAset`: animations in the place of those of the game, `(group, number of slots)`. The files are
     /// `<prefix><slot>_<animation of the game>`.
@@ -130,6 +133,30 @@ pub enum What {
         prefix: String,
         groups: Vec<(String, usize)>,
     },
+}
+
+/// The value of a variable at the start, and so its type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Value {
+    Bool(bool),
+    Int32(i32),
+}
+
+impl Value {
+    /// As `AnimVar` lines and `VARIABLE_TYPE_...` have it.
+    const fn type_name(self) -> &'static str {
+        match self {
+            Self::Bool(_) => "BOOL",
+            Self::Int32(_) => "INT32",
+        }
+    }
+
+    fn word(self) -> i32 {
+        match self {
+            Self::Bool(value) => i32::from(value),
+            Self::Int32(value) => value,
+        }
+    }
 }
 
 /// An animation, or those that belong together: the steps of a sequence, or of a furniture.
@@ -154,13 +181,40 @@ pub struct Animation {
     pub in_archive: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Step {
     pub event: String,
     /// From the folder of the namespace: `wave.hkx`, `sub\wave.hkx`, or `..\mt_idle.hkx` for one of the game.
     pub file: String,
-    /// An `AnimObject` of the game or of a plugin, for `o`, `fu`, `fuo` and the first step of `ch`.
+    /// An `AnimObject` of the game or of a plugin, for `o`, `fu`, `fuo`, the first step of `ch`, and the first actor of
+    /// `pa` and `km`.
     pub object: Option<String>,
+    /// The `AnimObject` of the second actor of `pa` and `km`: `AnimObjectTankard/2`.
+    pub object_of_second: Option<String>,
+    /// Only for `fu`, `fuo`, `pa` and `km`: the patcher makes their states, the behavior here does not have these.
+    pub options: Vec<StepOption>,
+}
+
+/// Options of a line that are not made from the other fields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StepOption {
+    /// `-h`: the head goes on to follow others. Without, it does not.
+    HeadTracking,
+    /// `-st`: the `AnimObject` stays when the animation ends.
+    Sticky,
+    /// `-AV<variable>`: a variable is on as long as the animation plays. Of the first step of a furniture: as long as
+    /// any of them does.
+    Active(String),
+}
+
+impl std::fmt::Display for StepOption {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::HeadTracking => f.write_str("h"),
+            Self::Sticky => f.write_str("st"),
+            Self::Active(variable) => write!(f, "AV{variable}"),
+        }
+    }
 }
 
 impl Animation {
@@ -228,7 +282,9 @@ const ANIM_OBJ_LOAD: usize = 2;
 const ANIM_OBJ_DRAW: usize = 3;
 const HEAD_TRACKING_OFF: usize = 4;
 const HEAD_TRACKING_ON: usize = 5;
-/// `bAnimationDriven` in the variables of [`string_data`].
+/// The variables that each FNIS behavior has first. Then those of `AnimVar`.
+const FIXED_VARIABLES: [(&str, Value); 2] = [("bAnimationDriven", Value::Bool(false)), ("IsFNIS", Value::Int32(0))];
+/// Index of `bAnimationDriven`.
 const ANIMATION_DRIVEN: &str = "0";
 
 /// The lines of a definition, e.g. `b -a,TMyWave_done/2.70 MyWave wave.hkx`.
@@ -236,7 +292,9 @@ const ANIMATION_DRIVEN: &str = "0";
 pub fn lines(what: &What) -> Vec<String> {
     let animation = match what {
         What::Animation(animation) => animation,
-        What::Variable { name, value } => return vec![format!("AnimVar {name} INT32 {value}")],
+        What::Variable { name, value } => {
+            return vec![format!("AnimVar {name} {} {}", value.type_name(), value.word())];
+        }
         What::Alternate { prefix, groups } => {
             let sets = groups.iter().map(|(group, slots)| format!("AAset {group} {slots}"));
             return std::iter::once(format!("AAprefix {prefix}")).chain(sets).collect();
@@ -251,11 +309,15 @@ pub fn lines(what: &What) -> Vec<String> {
         if kind != ListKind::Chair && (index == 0 || index == last || kind.is_sequence()) {
             options.push("a".to_owned());
         }
-        let object = step.object.as_ref().filter(|_| kind.has_objects() && (kind != ListKind::Chair || index == 0));
+        let has_objects = kind.has_objects() && (kind != ListKind::Chair || index == 0);
+        let first = step.object.iter().map(|object| format!(" {object}"));
+        let second = step.object_of_second.iter().filter(|_| kind.is_paired()).map(|object| format!(" {object}/2"));
+        let objects = if has_objects { first.chain(second).collect() } else { String::new() };
         // `o` is `b -o`.
-        if object.is_some() && kind != ListKind::Object {
+        if !objects.is_empty() && kind != ListKind::Object {
             options.push("o".to_owned());
         }
+        options.extend(step.options.iter().map(ToString::to_string));
         options.extend(animation.known.then(|| "k".to_owned()));
         options.extend(animation.in_archive.then(|| "bsa".to_owned()));
         // Paired animations need their duration.
@@ -266,9 +328,8 @@ pub fn lines(what: &What) -> Vec<String> {
             options.extend(animation.sends.iter().map(|sent| format!("T{}/{:.2}", sent.event, sent.time)));
         }
         let options = if options.is_empty() { String::new() } else { format!(" -{}", options.join(",")) };
-        let object = object.map_or_default(|object| format!(" {object}"));
         let kind_name = if index == 0 { kind.name() } else { "+" };
-        let line = format!("{kind_name}{options} {} {}{object}", step.event, step.file);
+        let line = format!("{kind_name}{options} {} {}{objects}", step.event, step.file);
         std::iter::once(line).chain(motion.iter().cloned())
     });
     steps.collect()
@@ -336,9 +397,15 @@ pub fn behavior(namespace: &str, actor: &ActorFiles, entries: &[Entry]) -> Strin
     let index: HashMap<&str, usize> = events.iter().enumerate().map(|(index, name)| (name.as_str(), index)).collect();
     let id = |name: &str| index[name].to_string();
 
+    let own_variables = entries.iter().filter_map(|entry| match &entry.what {
+        What::Variable { name, value } => Some((name.as_str(), *value)),
+        _ => None,
+    });
+    let variables: Vec<(&str, Value)> = FIXED_VARIABLES.into_iter().chain(own_variables).collect();
+
     let mut objects = String::new();
-    objects.push_str(&string_data(&events));
-    objects.push_str(&values_and_data(events.len()));
+    objects.push_str(&string_data(&events, &variables));
+    objects.push_str(&values_and_data(events.len(), &variables));
     objects.push_str(&hkb::blending_effect("#0200", "FNIS_06sec_BlendTransition"));
     let transition = |event: String, to_state_id, global, to_nested_state_id| Transition {
         event,
@@ -368,7 +435,7 @@ pub fn behavior(namespace: &str, actor: &ActorFiles, entries: &[Entry]) -> Strin
     let mut basic_states = Vec::new();
     let mut basic_transitions = Vec::new();
     for (state_id, animation) in (0..).zip(&basics) {
-        let Some(Step { event, file, object }) = animation.steps.first() else { continue };
+        let Some(Step { event, file, object, .. }) = animation.steps.first() else { continue };
         let [state, clip, triggers] = [names.next(), names.next(), names.next()];
         let (enter, exit, payload) = (names.next(), names.next(), names.next());
 
@@ -486,7 +553,8 @@ pub fn behavior(namespace: &str, actor: &ActorFiles, entries: &[Entry]) -> Strin
     )
 }
 
-fn string_data(events: &[String]) -> String {
+fn string_data(events: &[String], variables: &[(&str, Value)]) -> String {
+    let names: Vec<&str> = variables.iter().map(|(name, _)| *name).collect();
     format!(
         "\t\t<hkobject name=\"#0052\" class=\"hkbBehaviorGraphStringData\" signature=\"0xc713064e\">
 \t\t\t<hkparam name=\"eventNames\" numelements=\"{}\">
@@ -494,21 +562,32 @@ fn string_data(events: &[String]) -> String {
 \t\t\t<hkparam name=\"attributeNames\" numelements=\"1\">
 \t\t\t\t<hkcstring>AttrWM</hkcstring>
 \t\t\t</hkparam>
-\t\t\t<hkparam name=\"variableNames\" numelements=\"2\">
-\t\t\t\t<hkcstring>bAnimationDriven</hkcstring>
-\t\t\t\t<hkcstring>IsFNIS</hkcstring>
-\t\t\t</hkparam>
+\t\t\t<hkparam name=\"variableNames\" numelements=\"{}\">
+{}\t\t\t</hkparam>
 \t\t\t<hkparam name=\"characterPropertyNames\" numelements=\"0\"></hkparam>
 \t\t</hkobject>
 ",
         events.len(),
-        hkb::strings(events, 4)
+        hkb::strings(events, 4),
+        names.len(),
+        hkb::strings(&names, 4)
     )
 }
 
-fn values_and_data(event_count: usize) -> String {
-    let variable_info = |kind: &str| {
-        format!(
+fn values_and_data(event_count: usize, variables: &[(&str, Value)]) -> String {
+    let mut values = String::new();
+    let mut infos = String::new();
+    for (_, value) in variables {
+        let _ = write!(
+            values,
+            "\t\t\t\t<hkobject>
+\t\t\t\t\t<hkparam name=\"value\">{}</hkparam>
+\t\t\t\t</hkobject>
+",
+            value.word()
+        );
+        let _ = write!(
+            infos,
             "\t\t\t\t<hkobject>
 \t\t\t\t\t<hkparam name=\"role\">
 \t\t\t\t\t\t<hkobject>
@@ -516,21 +595,17 @@ fn values_and_data(event_count: usize) -> String {
 \t\t\t\t\t\t\t<hkparam name=\"flags\">0</hkparam>
 \t\t\t\t\t\t</hkobject>
 \t\t\t\t\t</hkparam>
-\t\t\t\t\t<hkparam name=\"type\">VARIABLE_TYPE_{kind}</hkparam>
+\t\t\t\t\t<hkparam name=\"type\">VARIABLE_TYPE_{}</hkparam>
 \t\t\t\t</hkobject>
-"
-        )
-    };
+",
+            value.type_name()
+        );
+    }
+    let variable_count = variables.len();
     format!(
         "\t\t<hkobject name=\"#0053\" class=\"hkbVariableValueSet\" signature=\"0x27812d8d\">
-\t\t\t<hkparam name=\"wordVariableValues\" numelements=\"2\">
-\t\t\t\t<hkobject>
-\t\t\t\t\t<hkparam name=\"value\">0</hkparam>
-\t\t\t\t</hkobject>
-\t\t\t\t<hkobject>
-\t\t\t\t\t<hkparam name=\"value\">0</hkparam>
-\t\t\t\t</hkobject>
-\t\t\t</hkparam>
+\t\t\t<hkparam name=\"wordVariableValues\" numelements=\"{variable_count}\">
+{values}\t\t\t</hkparam>
 \t\t\t<hkparam name=\"quadVariableValues\" numelements=\"0\"></hkparam>
 \t\t\t<hkparam name=\"variantVariableValues\" numelements=\"0\"></hkparam>
 \t\t</hkobject>
@@ -539,8 +614,8 @@ fn values_and_data(event_count: usize) -> String {
 \t\t\t<hkparam name=\"attributeDefaults\" numelements=\"1\">
 \t\t\t\t0.000000
 \t\t\t</hkparam>
-\t\t\t<hkparam name=\"variableInfos\" numelements=\"2\">
-{}{}\t\t\t</hkparam>
+\t\t\t<hkparam name=\"variableInfos\" numelements=\"{variable_count}\">
+{infos}\t\t\t</hkparam>
 \t\t\t<hkparam name=\"characterPropertyInfos\" numelements=\"0\"></hkparam>
 \t\t\t<hkparam name=\"eventInfos\" numelements=\"{event_count}\">
 {}\t\t\t</hkparam>
@@ -550,8 +625,6 @@ fn values_and_data(event_count: usize) -> String {
 \t\t\t<hkparam name=\"stringData\">#0052</hkparam>
 \t\t</hkobject>
 ",
-        variable_info("BOOL"),
-        variable_info("INT32"),
         hkb::event_infos(event_count, 4)
     )
 }
@@ -587,11 +660,11 @@ mod tests {
     /// With an event at the end, and a file for each step: `wave.hkx`, or `wave1.hkx`, ...
     fn animation(kind: ListKind, steps: usize) -> Animation {
         let step = |index: usize| match (steps, index) {
-            (1, _) => Step { event: "Wave".into(), file: "wave.hkx".into(), object: None },
-            (_, 0) => Step { event: "Wave".into(), file: "wave1.hkx".into(), object: None },
+            (1, _) => Step { event: "Wave".into(), file: "wave.hkx".into(), ..Step::default() },
+            (_, 0) => Step { event: "Wave".into(), file: "wave1.hkx".into(), ..Step::default() },
             _ => {
                 let number = index.saturating_add(1);
-                Step { event: format!("Wave{number}"), file: format!("wave{number}.hkx"), object: None }
+                Step { event: format!("Wave{number}"), file: format!("wave{number}.hkx"), ..Step::default() }
             }
         };
         Animation {
@@ -665,10 +738,46 @@ mod tests {
         let motion = Some(Motion { moves: vec![], turns: vec![(3.0, 90.0)] });
         let turns = lines_of(Animation { motion, z_angles: true, ..animation(ListKind::Basic, 1) });
         assert_eq!(turns[1..], ["MD 3.00 0 0 0", "RD 3.00 90"]);
-        let variable = What::Variable { name: "MyVar".into(), value: 7 };
-        assert_eq!(lines(&variable), ["AnimVar MyVar INT32 7"]);
+        let variable = |value| lines(&What::Variable { name: "MyVar".into(), value });
+        assert_eq!(variable(Value::Int32(7)), ["AnimVar MyVar INT32 7"]);
+        assert_eq!(variable(Value::Bool(true)), ["AnimVar MyVar BOOL 1"]);
         let alternate = What::Alternate { prefix: "abc".into(), groups: vec![("_mtidle".into(), 2)] };
         assert_eq!(lines(&alternate), ["AAprefix abc", "AAset _mtidle 2"]);
+    }
+
+    #[test]
+    fn options_of_a_line_and_the_object_of_the_second_actor() {
+        let mut furniture = animation(ListKind::Furniture, 3);
+        furniture.steps[1].options = vec![StepOption::HeadTracking, StepOption::Active("MyVar".into())];
+        furniture.steps[2].options = vec![StepOption::Sticky];
+        assert_eq!(
+            lines_of(furniture),
+            ["fu -a Wave wave1.hkx", "+ -h,AVMyVar Wave2 wave2.hkx", "+ -a,st,TWave_done/2.70 Wave3 wave3.hkx"]
+        );
+
+        let mut pair = animation(ListKind::Paired, 1);
+        pair.steps[0].object_of_second = Some("AnimObjectBread".into());
+        assert_eq!(lines_of(pair), ["pa -a,o,D3.0,TWave_done/2.70 Wave wave.hkx AnimObjectBread/2"]);
+    }
+
+    /// FNIS for users takes the behavior as it is, and skips the line of the list.
+    #[test]
+    fn the_behavior_has_the_variables_of_the_list() {
+        let variable =
+            |name: &str, value| Entry { comment: String::new(), what: What::Variable { name: name.into(), value } };
+        let entries = [variable("MyNumber", Value::Int32(-7)), variable("MySwitch", Value::Bool(true))];
+        let xml = behavior("MyMod", &CHARACTER, &entries);
+        hkx_io::xml_to_hkx(&xml).unwrap();
+
+        let field = |name: &str| {
+            let (_, rest) = xml.split_once(&format!("<hkparam name=\"{name}\" numelements=\"4\">")).unwrap();
+            rest.split_once("\n\t\t\t</hkparam>").unwrap().0
+        };
+        assert!(field("variableNames").ends_with("MyNumber</hkcstring>\n\t\t\t\t<hkcstring>MySwitch</hkcstring>"));
+        let values: Vec<&str> = field("wordVariableValues").split("value\">").skip(1).collect();
+        assert!(values[2].starts_with("-7<") && values[3].starts_with("1<"), "{values:?}");
+        let types: Vec<&str> = field("variableInfos").split("VARIABLE_TYPE_").skip(1).collect();
+        assert!(types[2].starts_with("INT32<") && types[3].starts_with("BOOL<"), "{types:?}");
     }
 
     #[test]

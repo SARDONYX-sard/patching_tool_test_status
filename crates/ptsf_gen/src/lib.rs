@@ -5,8 +5,10 @@
 //! Each part is a folder of `--out`, like a mod of Mod Organizer, and an option of the fomod:
 //!
 //! ```text
-//! dist/core      the plugin, the scripts
+//! dist/core      the scripts
+//! dist/core_en-US, core_ja-JP, ...  the plugin in a language of `locales`: one of them
 //! dist/fnis      FNIS lists, behaviors and animations
+//! dist/fnis_options  an FNIS list with options that few mods use: a patcher may not know them
 //! dist/fnis_rd_z an FNIS list with the angles of `RD` in degrees: Nemesis stops at it
 //! dist/fnis_flyer  an FNIS list with the namespace and events of FNIS Flyer: it takes the place of that mod's
 //! dist/nemesis   Nemesis patches and animations
@@ -20,6 +22,7 @@
 //! ```
 mod fomod;
 mod kind;
+mod locale;
 mod note;
 mod papyrus;
 mod plugin;
@@ -34,7 +37,11 @@ use behavior_patch::{
     Addition, Files, Game, GameFiles, ModInfo, Syntax, anim, fnis, game_files::installed_skyrim, hkx_io, nemesis,
 };
 use kind::Kind;
+use locale::Locale;
 use spec::{Broken, Case, Format, Species};
+
+/// The files of each part of the mod, by its folder.
+type Parts = BTreeMap<String, Files>;
 
 /// The species that are tested, and their FNIS kinds.
 fn all_cases() -> Vec<Case> {
@@ -62,6 +69,7 @@ fn part_of(case: &Case) -> &'static str {
         (Some(_), _) => "broken",
         (None, Format::Fnis) if case.anim_folder() == "PTSFCP" => "creature_paired",
         (None, Format::Fnis) if case.kind == Kind::RdZ => "fnis_rd_z",
+        (None, Format::Fnis) if case.kind.is_with_option() => "fnis_options",
         // The files have the paths of those of the real mod: only for who does not have it.
         (None, Format::Fnis) if case.kind.is_flyer() => "fnis_flyer",
         (None, Format::Fnis) => "fnis",
@@ -88,6 +96,10 @@ pub struct Options {
     #[arg(long, value_name = "DIR", default_value = "scripts")]
     scripts: PathBuf,
 
+    /// The folder `locales` of the repository: a file for each language but English
+    #[arg(long, value_name = "DIR", default_value = "locales")]
+    locales: PathBuf,
+
     /// Where the mod goes. The folders of its parts in it (`core`, `fnis`, ...) are replaced
     #[arg(short, long, value_name = "DIR", default_value = "dist")]
     out: PathBuf,
@@ -108,12 +120,16 @@ pub fn generate(options: &Options) -> Result<(), String> {
     let game = &GameFiles::open(options.vanilla.as_ref().unwrap_or(&skyrim))?;
 
     let cases = all_cases();
-    let mut parts: BTreeMap<&str, Files> = BTreeMap::new();
+    let locales = Locale::read_all(&options.locales)?;
+    let mut parts = Parts::new();
     add_animations(game, &cases, &mut parts)?;
     add_fnis(&cases, &mut parts)?;
     add_patches(game, &cases, &mut parts)?;
-    add_core(&cases, options, &skyrim, &mut parts)?;
-    parts.insert("fomod", fomod::files());
+    add_core(&cases, options, &locales, &skyrim, &mut parts)?;
+    parts.insert("fomod".to_owned(), fomod::files(&locales));
+    for problem in locales.iter().flat_map(Locale::problems) {
+        eprintln!("{problem}");
+    }
 
     for (part, files) in &parts {
         write_part(&out.join(part), files)?;
@@ -128,7 +144,7 @@ pub fn generate(options: &Options) -> Result<(), String> {
 }
 
 /// One animation for each format of each species. Broken cases use those of their format.
-fn add_animations(files: &GameFiles, cases: &[Case], parts: &mut BTreeMap<&str, Files>) -> Result<(), String> {
+fn add_animations(files: &GameFiles, cases: &[Case], parts: &mut Parts) -> Result<(), String> {
     let mut skeletons: BTreeMap<&str, rig::Skeleton> = BTreeMap::new();
     for case in cases {
         if case.broken == Some(Broken::NoFile) || case.game_animation().is_some() {
@@ -147,7 +163,7 @@ fn add_animations(files: &GameFiles, cases: &[Case], parts: &mut BTreeMap<&str, 
         let human = skeletons.get(spec::CHARACTER.files.name);
         let animations =
             case_animations(case, skeleton, human).map_err(|error| format!("{}: {error}", case.label()))?;
-        let part = parts.entry(part_of(case)).or_default();
+        let part = parts.entry(part_of(case).to_owned()).or_default();
         for (file, bytes) in animations {
             let file = file.replace('\\', "/");
             // The human of a pair has the same file.
@@ -244,7 +260,7 @@ fn pair_animation(
 const TITLE: &str = "Patching Tool Test Status";
 
 /// For each FNIS namespace and species: the list, and the behavior.
-fn add_fnis(cases: &[Case], parts: &mut BTreeMap<&str, Files>) -> Result<(), String> {
+fn add_fnis(cases: &[Case], parts: &mut Parts) -> Result<(), String> {
     let mut groups: BTreeMap<(String, &str), (&Species, Vec<Case>)> = BTreeMap::new();
     let mut add = |species: &'static Species, case: &Case| {
         groups.entry((case.anim_folder(), species.files.name)).or_insert((species, Vec::new())).1.push(*case);
@@ -257,9 +273,9 @@ fn add_fnis(cases: &[Case], parts: &mut BTreeMap<&str, Files>) -> Result<(), Str
     }
     for ((namespace, _), (species, group)) in groups {
         let title = format!("{TITLE}: test animations of {namespace}. Written by ptsf_gen.");
-        let entries: Vec<fnis::Entry> = group.iter().map(Case::fnis_entry).collect();
+        let entries: Vec<fnis::Entry> = group.iter().flat_map(Case::fnis_entries).collect();
         let files = fnis::fnis_mod(&namespace, &title, species.files, &entries)?;
-        parts.entry(part_of(&group[0])).or_default().extend(files);
+        parts.entry(part_of(&group[0]).to_owned()).or_default().extend(files);
     }
     Ok(())
 }
@@ -285,7 +301,7 @@ fn first_state_id(code: &str) -> i32 {
 }
 
 /// Nemesis, Pandora, and Pandora Nemesis syntax: one mod code for each, and one for the broken ones.
-fn add_patches(files: &GameFiles, cases: &[Case], parts: &mut BTreeMap<&str, Files>) -> Result<(), String> {
+fn add_patches(files: &GameFiles, cases: &[Case], parts: &mut Parts) -> Result<(), String> {
     let mut groups: BTreeMap<&str, Vec<Case>> = BTreeMap::new();
     for case in cases.iter().filter(|case| case.format != Format::Fnis) {
         groups.entry(code_of(case)).or_default().push(*case);
@@ -305,7 +321,7 @@ fn add_patches(files: &GameFiles, cases: &[Case], parts: &mut BTreeMap<&str, Fil
             Format::NemesisExt => nemesis::nemesis_mod(&info, &additions, &game, Syntax::Ext)?,
             _ => nemesis::nemesis_mod(&info, &additions, &game, Syntax::Nemesis)?,
         };
-        parts.entry(part_of(first)).or_default().extend(files);
+        parts.entry(part_of(first).to_owned()).or_default().extend(files);
     }
     Ok(())
 }
@@ -316,7 +332,7 @@ fn cases_table(cases: &[Case]) -> String {
         ["part", "species", "folder", "format", "broken", "kind", "start", "done", "clip", "animation", "motion"];
     let mut out = header.join("\t");
     out.push_str(
-        "\tnemesis_characters\tmaster\tcharacters\tanim_data\treturn\tstep_events\tstep_files\tdone_trigger\tobject\ttriggers\n",
+        "\tnemesis_characters\tmaster\tcharacters\tanim_data\treturn\tstep_events\tstep_files\tdone_trigger\tobject\ttriggers\tobject_of_second\n",
     );
     for case in cases {
         let row = [
@@ -348,6 +364,7 @@ fn cases_table(cases: &[Case]) -> String {
             case.kind.has_done_trigger().to_string(),
             (0..case.kind.steps()).map(|step| case.kind.object(step).unwrap_or_default()).collect::<Vec<_>>().join(";"),
             case.trigger_events().join(";"),
+            case.kind.object_of_second().unwrap_or_default().to_owned(),
         ];
         out.push_str(&row.join("\t"));
         out.push('\n');
@@ -370,15 +387,25 @@ fn pandora_targets(cases: &[Case]) -> String {
     lines.into_iter().collect()
 }
 
-/// The plugin with the test cell, and the scripts.
-fn add_core(cases: &[Case], options: &Options, skyrim: &Path, parts: &mut BTreeMap<&str, Files>) -> Result<(), String> {
-    let core = parts.entry("core").or_default();
-    let xml = plugin::xml(cases);
-    core.insert(plugin::FILE_NAME.to_owned(), plugin::to_esp(&xml)?);
+/// The plugins with the test cell, one for each language, and the scripts.
+fn add_core(
+    cases: &[Case],
+    options: &Options,
+    locales: &[Locale],
+    skyrim: &Path,
+    parts: &mut Parts,
+) -> Result<(), String> {
     let (scripts, work) = (&options.scripts, &options.work);
     std::fs::create_dir_all(work).map_err(|error| format!("{}: {error}", work.display()))?;
-    let path = work.join("plugin.xml");
-    std::fs::write(&path, &xml).map_err(|error| format!("{}: {error}", path.display()))?;
+    for locale in locales {
+        let xml = plugin::xml(cases, locale);
+        let part = parts.entry(locale.part()).or_default();
+        part.insert(plugin::FILE_NAME.to_owned(), plugin::to_esp(&xml)?);
+
+        let path = work.join(format!("plugin_{}.xml", locale.part()));
+        std::fs::write(&path, &xml).map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    let core = parts.entry("core".to_owned()).or_default();
     papyrus::add(&scripts.join("source"), &scripts.join("stubs"), skyrim, work, core)
 }
 

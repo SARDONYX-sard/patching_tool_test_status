@@ -57,6 +57,16 @@ ObjectReference Property Seat Auto
 String Property StopEvent Auto
 {For "furniture": the event of the clip that gets up. For "chair": what ends the animation}
 
+String Property ActiveVariable = "" Auto
+{For "furniture": a variable that the patcher switches as long as the actor sits (FNIS -AV), "": none}
+Bool Property ActiveValue = True Auto
+{For "furniture": the value of ActiveVariable then}
+
+String Property OffsetHelp Auto
+{For "offset": what the player has to do, and to look at}
+String Property OffsetOff Auto
+{For "offset": shown when it is switched off}
+
 String Property AltPrefix Auto
 {For "alternate": the AAprefix of the list}
 String Property AltGroup Auto
@@ -65,6 +75,8 @@ Int Property AltGroupID Auto
 {For "alternate": the number of the group}
 String[] Property AltSlots Auto
 {For "alternate": what each slot looks like}
+String Property AltOfGame Auto
+{For "alternate": the same for the idle of the game}
 String Property AltRestart = "" Auto
 {For "alternate": the start event of an animation that leaves the idle for a moment}
 
@@ -92,6 +104,7 @@ Int altSlot = 0 ; 0: the idle of the game, then from 1 on those of AltSlots
 Bool preparing = False ; the partner is brought back to life first
 Bool stopped = False ; of an actor that repeats: reset, and not started since
 Bool quiet = False ; the row tells the results
+Bool wrongVariable = False ; ActiveVariable had another value than ActiveValue
 Bool doneKnown = False ; does the graph know the done event of a furniture?
 
 Event OnLoad()
@@ -173,7 +186,9 @@ Event OnAnimationEvent(ObjectReference akSource, String asEventName)
 				Return
 			EndIf
 		EndIf
-		If byEvent
+		If wrongVariable
+			Finish(NoteVariable())
+		ElseIf byEvent
 			Finish("OK by its events, but it did not use the furniture itself")
 		ElseIf wrongOrder
 			Finish("NG (the triggers came in another order)")
@@ -353,8 +368,11 @@ Function UpdateSeat()
 		seatStep = 0
 		gotUp = True
 		waiting = doneKnown
+		wrongVariable = ActiveVariable != "" && GetAnimationVariableBool(ActiveVariable) != ActiveValue
 		Debug.SendAnimationEvent(Self, StopEvent)
-		If !doneKnown
+		If !doneKnown && wrongVariable
+			Finish(NoteVariable())
+		ElseIf !doneKnown
 			Finish("OK (sat down; unknown event " + DoneEvents[current] + ")")
 		EndIf
 		RegisterForSingleUpdate(Timeout)
@@ -362,6 +380,11 @@ Function UpdateSeat()
 		Debug.SendAnimationEvent(Self, StopEvent)
 		WaitUntilSitting(3.0)
 	EndIf
+EndFunction
+
+; ActiveVariable was not switched.
+String Function NoteVariable()
+	Return "NG (" + ActiveVariable + " was " + !ActiveValue + " while it sat, not " + ActiveValue + ")"
 EndFunction
 
 ; The idle of the game, then that of each slot, and again. As a mod does it: the functions of FNIS (or of Dyn FNIS
@@ -412,7 +435,7 @@ EndFunction
 ; What an actor with alternate animations looks like now.
 String Function AltLook()
 	If altSlot == 0
-		Return "the idle of the game"
+		Return AltOfGame
 	EndIf
 	Return AltSlots[altSlot - 1]
 EndFunction
@@ -423,12 +446,12 @@ Function ToggleOffset(String startEvent)
 	If offsetOn
 		Debug.SendAnimationEvent(player, "OffsetStop")
 		offsetOn = False
-		Debug.Notification("The offset arm is off")
+		Debug.Notification(OffsetOff)
 	Else
 		Game.ForceThirdPerson()
 		Debug.SendAnimationEvent(player, startEvent)
 		offsetOn = True
-		Debug.MessageBox("Walk around: your " + Expected[0] + " while the legs walk. Activate this actor again to stop.")
+		Debug.MessageBox(OffsetHelp)
 		Finish("look at the player")
 	EndIf
 EndFunction

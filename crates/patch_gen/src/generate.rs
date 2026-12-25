@@ -7,7 +7,7 @@ use std::{
 use behavior_patch::{
     Addition, Files, Game, GameFiles, ModInfo, Pair, PairKind, Play, Syntax,
     actors::{ALL, ActorFiles, CHARACTER},
-    fnis::{self, Animation, Entry, ListKind, Step, What},
+    fnis::{self, Animation, Entry, ListKind, Step, Value, What},
     hkx_io, nemesis,
 };
 
@@ -255,7 +255,7 @@ impl Generator {
         };
         for variable in &self.file.variables {
             for actor in &variable.actors {
-                let what = What::Variable { name: variable.name.clone(), value: variable.value };
+                let what = What::Variable { name: variable.name.clone(), value: Value::Int32(variable.value) };
                 add(self.actor(actor)?, &variable.name, what);
             }
         }
@@ -309,6 +309,7 @@ impl Generator {
             file: item.path.as_deref().and_then(list_file).unwrap_or(file),
             // Of a chair, only the first animation has it.
             object: item.object.clone().filter(|_| index == 0),
+            ..Step::default()
         });
         Ok(Animation {
             kind,
