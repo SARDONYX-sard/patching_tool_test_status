@@ -84,8 +84,9 @@ that reads them can read, and what stops one of them is an option of its own in 
 What Pandora (preview-dd1fc50) does not do, so that these tests are NG with it:
 
 - It does not read the `MD` and `RD` lines of FNIS lists: the actor plays, but does not move or turn.
-- It replaces the list of animation sets of a project (`$header$.txt`) with that of each Nemesis patch, so only the last
-  patch keeps its new sets. With both parts installed, `pa` and `km` work only in one of Nemesis and Pandora Nemesis syntax.
+- A bug: it replaces the list of animation sets of a project (`$header$.txt`) with that of each Nemesis patch, so only the
+  last patch keeps its new sets. The parts Nemesis and Pandora Nemesis syntax are two such patches: with both installed,
+  `pa` and `km` are NG in one of them, and all else works. Install one alone to see that its `pa` and `km` are right.
 
 ## The library
 

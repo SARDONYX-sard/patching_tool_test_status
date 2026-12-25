@@ -41,7 +41,7 @@ const PATCHERS: [(&str, &str, &str); 4] = [
     (
         "pandora",
         "Pandora (preview-dd1fc50)",
-        "Reads FNIS lists (not their MD and RD lines: the actors play, but do not move or turn), Nemesis patches, their Pandora syntax, and Pandora patches. If several Nemesis patches add animation sets ($header$.txt), only those of the last one are left: install only one of the parts Nemesis and Pandora Nemesis syntax to test pa and km.",
+        "Reads FNIS lists (not their MD and RD lines: the actors play, but do not move or turn), Nemesis patches, their Pandora syntax, and Pandora patches. Both parts, Nemesis and Pandora Nemesis syntax, can be installed, but pa and km are NG in one of them then. That is a bug of Pandora: if several Nemesis patches add animation sets ($header$.txt), it keeps only those of the last one.",
     ),
     ("fnis", "FNIS (Behavior SE 7.6)", "Reads FNIS lists only."),
 ];

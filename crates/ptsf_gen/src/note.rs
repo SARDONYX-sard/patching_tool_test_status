@@ -111,7 +111,7 @@ fn of_format(case: &Case) -> Vec<&'static str> {
     const WAY_BACK: &str = "The state needs its own transition back on returnToDefault: without, it plays only once.";
     const FNIS_WAY_BACK: &str =
         "FNIS makes returnToDefault global in this creature. Without: OK once, NG if the same test is played again.";
-    const LAST_SETS_ONLY: &str = "Pandora replaces the list of sets ($header$.txt) with that of each patch: only the last patch keeps its new sets. So the pairs of Nemesis or those of Pandora Nemesis syntax are NG if both are installed.";
+    const LAST_SETS_ONLY: &str = "NG with Pandora, if the pairs of Nemesis and of Pandora Nemesis syntax are both installed? A bug of Pandora: of all patches that add animation sets ($header$.txt), only the last one keeps them.";
     let has_way_back = case.species.files.return_state.is_some() && !case.kind.is_paired();
     match case.format {
         Format::Fnis if case.is_creature_pair() => vec!["Lines of creatures for pa and km: only d-merge reads them."],
