@@ -6,6 +6,7 @@
 //! md, rd   1      yes (as b)              animation data              event: moves / turns, and back again
 //! s, so    2      yes (a sequence)        -                           event of the first
 //! o        1      yes (with AnimObject)   -                           event
+//! t        1      yes (as b)              -                           event; all its triggers must come in order
 //! ofa      1      -                       mt_behavior                 looked at only: FNIS drops `-T` of it
 //! fu, fuo  3      -                       mt_behavior (furniture)     by a furniture of its own (Idles with the
 //!                                                                     events), that the actor uses
@@ -34,6 +35,8 @@ pub enum Kind {
     S,
     So,
     O,
+    /// `b` with more than one trigger: events in order, a sound, and an `AnimObject` by the payloads of triggers.
+    T,
     Ofa,
     Fu,
     Fuo,
@@ -68,6 +71,9 @@ pub enum Test {
 pub const ANIM_OBJECT: &str = "AnimObjectIronDagger";
 /// The `AnimObject` that `ch` shows, to eat.
 pub const FOOD: &str = "AnimObjectBread";
+/// The events that `t` sends before the done event, and when. Then the sound, which the game knows by its name.
+pub const TRIGGERS: [(&str, f32); 2] = [("_t1", 0.5), ("_t2", 1.5)];
+pub const TRIGGER_SOUND: (&str, f32) = ("SoundPlay.NPCHumanBlacksmithHammer", 1.0);
 /// The variable of `AnimVar`, and its value.
 pub const ANIM_VAR: (&str, i32) = ("PTSF_FnisVar", 7);
 
@@ -85,13 +91,14 @@ pub mod alternate {
 }
 
 impl Kind {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::B,
         Self::Md,
         Self::Rd,
         Self::S,
         Self::So,
         Self::O,
+        Self::T,
         Self::Ofa,
         Self::Fu,
         Self::Fuo,
@@ -112,6 +119,7 @@ impl Kind {
             Self::S => "s",
             Self::So => "so",
             Self::O => "o",
+            Self::T => "t",
             Self::Ofa => "ofa",
             Self::Fu => "fu",
             Self::Fuo => "fuo",
@@ -127,7 +135,7 @@ impl Kind {
     #[must_use]
     pub const fn list_kind(self) -> Option<ListKind> {
         Some(match self {
-            Self::B | Self::Md | Self::Rd => ListKind::Basic,
+            Self::B | Self::Md | Self::Rd | Self::T => ListKind::Basic,
             Self::S => ListKind::Sequence,
             Self::So => ListKind::SequenceObject,
             Self::O => ListKind::Object,
@@ -170,7 +178,7 @@ impl Kind {
     #[must_use]
     pub const fn steps(self) -> usize {
         match self {
-            Self::B | Self::Md | Self::Rd | Self::O | Self::Ofa | Self::Pa | Self::Km => 1,
+            Self::B | Self::Md | Self::Rd | Self::O | Self::T | Self::Ofa | Self::Pa | Self::Km => 1,
             Self::S | Self::So => 2,
             Self::Aa => alternate::SLOTS.len(),
             Self::Fu | Self::Fuo => 3,
@@ -213,6 +221,7 @@ impl Kind {
             Self::Rd => "right arm up, turns by 90 degrees and back",
             Self::S | Self::So => "right arm forward, then up",
             Self::O => "right arm forward, with a dagger",
+            Self::T => "right arm up, with the sound of a hammer",
             Self::Ofa => "right arm forward (offset arm)",
             Self::Fu | Self::Fuo => "sits down on the chair, both arms up, gets up",
             Self::Ch => "sitting on the chair, eats bread with the right hand",

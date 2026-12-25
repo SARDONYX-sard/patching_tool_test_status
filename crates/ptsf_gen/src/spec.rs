@@ -14,7 +14,7 @@ use behavior_patch::{
     fnis::{self, Animation, Entry, Step, What},
 };
 
-use crate::kind::{ANIM_VAR, Kind, alternate};
+use crate::kind::{ANIM_OBJECT, ANIM_VAR, Kind, TRIGGER_SOUND, TRIGGERS, alternate};
 
 /// A format of patches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -274,7 +274,7 @@ impl Case {
     /// For people: `character / Nemesis / b`, `character / Nemesis / b (broken: no transition)`.
     #[must_use]
     pub fn label(&self) -> String {
-        let broken = self.broken.map(|broken| format!(" ({})", broken.label())).unwrap_or_default();
+        let broken = self.broken.map_or_default(|broken| format!(" ({})", broken.label()));
         format!("{} / {} / {}{broken}", self.species.files.name, self.format.label(), self.kind.name())
     }
 
@@ -286,8 +286,9 @@ impl Case {
         }
         match self.format {
             Format::Fnis => self.kind.motion(),
-            _ if self.kind.is_paired() => self.kind.motion(),
-            format => format.motion(),
+            _ if self.kind == Kind::T => "right arm up, with the sound of a hammer; a dagger comes and goes",
+            format if self.kind == Kind::B => format.motion(),
+            _ => self.kind.motion(),
         }
     }
 
@@ -295,7 +296,7 @@ impl Case {
     #[must_use]
     pub fn motion_data(&self) -> Option<Motion> {
         let mut motion = match self.format {
-            Format::Nemesis | Format::PandoraNemesis | Format::NemesisExt if !self.kind.is_paired() => {
+            Format::Nemesis | Format::PandoraNemesis | Format::NemesisExt if self.kind == Kind::B => {
                 Kind::Md.motion_data()
             }
             _ => self.kind.motion_data(),
@@ -310,7 +311,27 @@ impl Case {
     }
 
     fn sends(&self) -> Vec<Sent> {
-        vec![Sent { event: self.done_event(), time: self.duration() - DONE_BEFORE_END }]
+        let mut sends = Vec::new();
+        if self.kind == Kind::T {
+            sends.extend(self.trigger_events().iter().zip(TRIGGERS).map(|(event, (_, time))| Sent::new(event, time)));
+            sends.push(Sent::new(TRIGGER_SOUND.0, TRIGGER_SOUND.1));
+            if self.format != Format::Fnis {
+                let payload = |event, time| Sent { payload: Some(ANIM_OBJECT.to_owned()), ..Sent::new(event, time) };
+                sends.extend([payload("AnimObjLoad", 0.3), payload("AnimObjDraw", 0.6)]);
+                sends.push(Sent::new("AnimObjectUnequip", 2.2));
+            }
+        }
+        sends.push(Sent::new(&self.done_event(), self.duration() - DONE_BEFORE_END));
+        sends
+    }
+
+    /// Those that must come before the done event, in this order.
+    #[must_use]
+    pub fn trigger_events(&self) -> Vec<String> {
+        if self.kind != Kind::T {
+            return Vec::new();
+        }
+        TRIGGERS.iter().map(|(tag, _)| format!("{}{tag}", self.start_event())).collect()
     }
 
     /// For the patches of Nemesis and Pandora.
@@ -330,6 +351,7 @@ impl Case {
             clip: self.clip_name(),
             sends: self.sends(),
             motion: self.motion_data(),
+            object: self.kind.object().map(str::to_owned),
             has_transition: self.broken != Some(Broken::NoTransition),
             // `NoTransition` plays the animation of its format, which that format registers.
             registers: self.broken.is_none() && self.game_animation().is_none(),
@@ -573,6 +595,10 @@ pub fn cases(species: &'static Species, kinds: &[Kind], broken: bool) -> Vec<Cas
     for format in NEMESIS_PAIRS.into_iter().filter(|_| species.files.nemesis_knows_characters) {
         let pairs = kinds.iter().filter(|kind| kind.is_paired());
         cases.extend(pairs.map(|&kind| Case { species, format, kind, broken: None }));
+    }
+    // Payloads and triggers in the other formats: for humans, who have the objects.
+    for format in Format::ALL.into_iter().filter(|&format| format != Format::Fnis && kinds.contains(&Kind::T)) {
+        cases.extend([Kind::O, Kind::T].map(|kind| Case { species, format, kind, broken: None }));
     }
     if broken {
         let broken_case = |format, broken| Case { species, format, kind: Kind::B, broken: Some(broken) };

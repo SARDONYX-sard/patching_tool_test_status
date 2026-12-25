@@ -4,7 +4,8 @@ an event that starts an animation that a patch added, and the event that the cli
 
 An actor that repeats plays its tests again and again, from when the cell is loaded until it is reset. Then it
 stands still until a chain of its row starts it. It shows nothing on the screen but when it is activated (talked
-to). The others play when they are activated, and show the result.
+to): its results and the notes of its test. The others play when they are activated, and show the result; their notes
+are shown to a player who sneaks.
 
   OK     the done event came: the state was entered, and the animation ran to its end
   NG     the done event did not come in time
@@ -25,6 +26,12 @@ String[] Property DoneEvents Auto
 {Sent by the clip before its end, e.g. "PTSF_Fnis_b_done"}
 String[] Property Expected Auto
 {What it should look like, e.g. "right arm up"}
+String[] Property Notes Auto
+{For people: the syntax of the patch, and what to look out for}
+String[] Property Triggers Auto
+{Events that the clip sends before the done event, in this order. All must come for the test to be OK}
+Bool Property ChecksFlyer = False Auto
+{Tells in its notes if the events of FNIS Flyer, if it is installed, are as that mod needs them}
 String Property Mode = "event" Auto
 {"event": wait for the done event. "look": only send the start event, a person tells. "variable": read the
 variable of the graph. "paired": play PairIdle with Partner as the target. "offset": an offset arm on the
@@ -79,6 +86,8 @@ Int seatSeconds = 0 ; waited in step 1
 Bool byEvent = False ; a furniture that the actor did not use: only its events are played
 Bool ownDone = False ; of "paired": who has sent the done event
 Bool partnerDone = False
+Int triggersCame = 0 ; how many of Triggers, in their order
+Bool wrongOrder = False
 Int altSlot = 0 ; 0: the idle of the game, then from 1 on those of AltSlots
 Bool preparing = False ; the partner is brought back to life first
 Bool stopped = False ; of an actor that repeats: reset, and not started since
@@ -107,7 +116,9 @@ Event OnActivate(ObjectReference akActionRef)
 		If stopped
 			now = " (stopped)"
 		EndIf
-		Debug.Notification(Label + ": " + Summary() + now)
+		ShowNotes(now)
+	ElseIf Game.GetPlayer().IsSneaking()
+		ShowNotes("")
 	Else
 		PlayOnce(False)
 	EndIf
@@ -145,6 +156,14 @@ Event OnUpdate()
 EndEvent
 
 Event OnAnimationEvent(ObjectReference akSource, String asEventName)
+	If waiting && Triggers.Length > 0 && asEventName != DoneEvents[current]
+		If triggersCame < Triggers.Length && asEventName == Triggers[triggersCame]
+			triggersCame += 1
+		Else
+			wrongOrder = True
+		EndIf
+		Return
+	EndIf
 	If waiting && asEventName == DoneEvents[current]
 		If PartnerTells
 			If akSource == Partner
@@ -158,6 +177,10 @@ Event OnAnimationEvent(ObjectReference akSource, String asEventName)
 		EndIf
 		If byEvent
 			Finish("OK by its events, but it did not use the furniture itself")
+		ElseIf wrongOrder
+			Finish("NG (the triggers came in another order)")
+		ElseIf triggersCame < Triggers.Length
+			Finish("NG (no trigger " + Triggers[triggersCame] + ")")
 		Else
 			Finish("OK")
 		EndIf
@@ -252,6 +275,13 @@ Function StartTest(Int index)
 	Else
 		ownDone = False
 		partnerDone = False
+		triggersCame = 0
+		wrongOrder = False
+		Int position = 0
+		While position < Triggers.Length
+			RegisterForAnimationEvent(Self, Triggers[position])
+			position += 1
+		EndWhile
 		If PartnerTells
 			RegisterForAnimationEvent(Partner, DoneEvents[index]) ; if its graph does not know it, it never comes
 		EndIf
@@ -437,6 +467,42 @@ String Function Summary()
 		index += 1
 	EndWhile
 	Return text
+EndFunction
+
+; The results, and the notes of the test that is played, or will be. For the others of an actor: let the menu of the
+; row play only one of them.
+Function ShowNotes(String now)
+	Int index = current
+	If index < 0
+		index = 0
+	EndIf
+	If chosen >= 0
+		index = chosen
+	EndIf
+	String text = Label + ": " + Summary() + now
+	If index < Notes.Length
+		text += "\n\n" + Tests[index] + ":\n" + Notes[index]
+	EndIf
+	If ChecksFlyer
+		text += "\n" + FlyerNote()
+	EndIf
+	Debug.MessageBox(text)
+EndFunction
+
+; FNIS Flyer sends its events with its namespace in front, though its list has them without. A patcher must know that
+; (the "event hack"), or that mod does not work. The graph of the player tells which of the two it has.
+String Function FlyerNote()
+	Actor player = Game.GetPlayer()
+	String inList = "FNISfl_ToggleACon_Fwd"
+	String hacked = "FNISFlyer_" + inList
+	If RegisterForAnimationEvent(player, hacked)
+		UnregisterForAnimationEvent(player, hacked)
+		Return "FNIS Flyer is installed: event hack applied"
+	ElseIf RegisterForAnimationEvent(player, inList)
+		UnregisterForAnimationEvent(player, inList)
+		Return "FNIS Flyer is installed: event hack NOT applied, it will not work"
+	EndIf
+	Return "FNIS Flyer is not installed: event hack not checked"
 EndFunction
 
 ; Repeats only this test from the next start on, -1: the default ones in turn.

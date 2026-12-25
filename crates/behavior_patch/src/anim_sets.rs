@@ -15,7 +15,9 @@
 //! animationsetdatasinglefile/<project>/<code>$<set>.txt   a new set
 //! animationsetdatasinglefile/<project>/<set>.txt          a set of the game, the new files between the markers
 //! ```
-use std::{collections::HashMap, path::Path};
+use std::collections::HashMap;
+
+use crate::GameFiles;
 
 /// A project: the names of its sets, and the text of each.
 type Project = (Vec<String>, Vec<String>);
@@ -87,10 +89,10 @@ fn number(line: &str) -> Result<usize, String> {
 impl AnimSets {
     /// # Errors
     /// The file cannot be read, or is not of the format.
-    pub fn read(vanilla: &Path) -> Result<Self, String> {
-        let path = vanilla.join("meshes/animationsetdatasinglefile.txt");
-        let text = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-        Self::parse(&String::from_utf8_lossy(&text)).map_err(|error| format!("{}: {error}", path.display()))
+    pub fn read(files: &GameFiles) -> Result<Self, String> {
+        let name = "meshes/animationsetdatasinglefile.txt";
+        let text = files.read(name)?;
+        Self::parse(&String::from_utf8_lossy(&text)).map_err(|error| format!("{name}: {error}"))
     }
 
     fn parse(text: &str) -> Result<Self, String> {

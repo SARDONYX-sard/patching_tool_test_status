@@ -8,12 +8,33 @@ use hkx::{
 };
 use rig::{Animation, Skeleton};
 
+use crate::{GameFiles, actors::ActorFiles};
+
+/// The skeleton of an actor of the game.
+///
 /// # Errors
 /// The file cannot be read, or has no skeleton.
-pub fn read_skeleton(path: &Path) -> Result<Skeleton, String> {
+pub fn read_skeleton(files: &GameFiles, actor: &ActorFiles) -> Result<Skeleton, String> {
+    let name = actor.path(actor.skeleton);
+    let bytes = files.read(&name)?;
+    let document = hkx::read_bytes(&bytes).map_err(|error| format!("{name}: {error}"))?;
+    rig_hkx::read_skeleton(&document).map_err(|error| format!("{name}: {error}"))
+}
+
+/// How long an animation file plays, in seconds.
+///
+/// # Errors
+/// The file cannot be read, or has no animation.
+pub fn animation_duration(path: &Path) -> Result<f32, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let document = hkx::read_bytes(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
-    rig_hkx::read_skeleton(&document).map_err(|error| format!("{}: {error}", path.display()))
+    let base = document.schema.find("hkaAnimation");
+    let mut animations = document.objects().map(|(_, object)| object);
+    let animation = animations.find(|object| base.is_some_and(|base| object.class.is_a(base)));
+    match animation.and_then(|object| object.get("duration")) {
+        Some(&Value::F32(duration)) => Ok(duration),
+        _ => Err(format!("{}: no animation", path.display())),
+    }
 }
 
 /// An animation file, 64bit.

@@ -1,0 +1,22 @@
+[package]
+name        = "patch_gen"
+description = "Writes the animations of a mod, described in a JSON file, as a mod of FNIS, Nemesis or Pandora"
+
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[features]
+# The command `dist`: makes the mod Patching Tool Test Status. Needs the Creation Kit.
+dist = ["dep:ptsf_gen"]
+
+[dependencies]
+behavior_patch = { workspace = true }
+clap           = { workspace = true }
+ptsf_gen       = { workspace = true, optional = true }
+serde          = { workspace = true }
+serde_json     = { workspace = true }
+
+[lints]
+workspace = true

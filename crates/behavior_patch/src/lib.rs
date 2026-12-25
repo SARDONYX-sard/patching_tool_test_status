@@ -9,20 +9,20 @@
 //! rig::Skeleton, poses  ────────────> anim, hkx_io           animation files, for one actor or two
 //! ```
 //!
-//! The patches of Nemesis have whole objects of the game in them. They are read from the unpacked files of the user
-//! ([`Game`]): nothing of the game is in this crate.
+//! The patches of Nemesis have whole objects of the game in them. They are read from the game of the user
+//! ([`GameFiles`]): nothing of the game is in this crate.
 //!
 //! # Example
 //! An idle for humans, as a Nemesis patch:
 //!
 //! ```no_run
-//! use behavior_patch::{actors, nemesis, Addition, Game, ModInfo, Play, Sent, Syntax};
+//! use behavior_patch::{actors, nemesis, Addition, Game, GameFiles, ModInfo, Play, Sent, Syntax};
 //!
 //! # fn main() -> Result<(), String> {
-//! let game = Game::read("vanilla".as_ref(), [&actors::CHARACTER])?;
+//! let game = Game::read(&GameFiles::find(None)?, [&actors::CHARACTER])?;
 //! let info = ModInfo { code: "mymod", name: "My Mod", author: "me", first_state_id: 0x4000_0000 };
 //! let wave = Addition::Play(Play {
-//!     sends: vec![Sent { event: "MyWaveDone".into(), time: 1.8 }],
+//!     sends: vec![Sent::new("MyWaveDone", 1.8)],
 //!     ..Play::new(&actors::CHARACTER, "MyWave", r"Animations\MyMod\wave.hkx", 2.0)
 //! });
 //! for (path, bytes) in nemesis::nemesis_mod(&info, &[wave], &game, Syntax::Nemesis)? {
@@ -37,6 +37,7 @@ pub mod actors;
 pub mod anim;
 pub mod anim_sets;
 pub mod fnis;
+pub mod game_files;
 pub mod hkb;
 pub mod hkx_io;
 pub mod nemesis;
@@ -44,8 +45,11 @@ pub mod vanilla;
 
 use std::collections::BTreeMap;
 
-pub use self::nemesis::{Game, ModInfo, Syntax};
 use self::{actors::ActorFiles, hkb::PairRole};
+pub use self::{
+    game_files::GameFiles,
+    nemesis::{Game, ModInfo, Syntax},
+};
 
 /// Files of one mod: path in the mod -> contents.
 pub type Files = BTreeMap<String, Vec<u8>>;
@@ -56,6 +60,15 @@ pub struct Sent {
     pub event: String,
     /// Seconds from its start.
     pub time: f32,
+    /// A text with it (`hkbStringEventPayload`), e.g. which object `AnimObjDraw` shows. An FNIS list cannot have it.
+    pub payload: Option<String>,
+}
+
+impl Sent {
+    #[must_use]
+    pub fn new(event: &str, time: f32) -> Self {
+        Self { event: event.to_owned(), time, payload: None }
+    }
 }
 
 /// How the game moves and turns the actor while a clip plays: the animation data, not the animation itself.
@@ -88,6 +101,8 @@ pub struct Play {
     /// Besides the event that ends it, [`ActorFiles::return_event`].
     pub sends: Vec<Sent>,
     pub motion: Option<Motion>,
+    /// An `AnimObject` that is shown as long as the state is active, e.g. `AnimObjectIronDagger`. As FNIS `o`.
+    pub object: Option<String>,
     /// Does the event start it? Without it, nothing goes to the state.
     pub has_transition: bool,
     /// Is the animation added to the character files? Not if another mod does it.
@@ -105,6 +120,7 @@ impl Play {
             duration,
             sends: Vec::new(),
             motion: None,
+            object: None,
             has_transition: true,
             registers: true,
         }

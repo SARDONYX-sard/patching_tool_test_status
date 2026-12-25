@@ -1,0 +1,3 @@
+[alias]
+# Makes the test mod itself, in `dist/`: `cargo dist --help`
+dist = "run --release --package patch_gen --features dist -- dist"

@@ -1,0 +1,125 @@
+//! What the game shows when a test actor is asked: the syntax of the patch, what it proves, and what to look out for.
+//!
+//! A message box has room for about 12 lines, and takes `<` for the start of a tag.
+use behavior_patch::fnis;
+
+use crate::{
+    kind::{Kind, Test},
+    spec::{Broken, Case, Format},
+};
+
+/// The note of a case.
+#[must_use]
+pub fn note(case: &Case) -> String {
+    let mut lines = vec![syntax(case), format!("Look for: {}", case.motion())];
+    lines.extend(of_kind(case).into_iter().chain(of_format(case)).map(str::to_owned));
+    lines.join("\n")
+}
+
+/// What is in the patch, as an author would write it.
+fn syntax(case: &Case) -> String {
+    if case.format == Format::Fnis {
+        return fnis::lines(&case.fnis_entry().what).join("\n");
+    }
+    let files = case.species.files;
+    let (engine, code) = match case.format {
+        Format::PandoraPatch => ("Pandora_Engine", case.format.code()),
+        Format::NemesisExt => ("Nemesis_EngineExt", case.format.code()),
+        _ => ("Nemesis_Engine", if case.broken.is_some() { "ptsfx" } else { case.format.code() }),
+    };
+    let machine = match (case.kind, files.pairs) {
+        (Kind::Km, Some(place)) => place.kill_moves,
+        (Kind::Pa, Some(place)) => place.paired,
+        _ => files.root_state_machine,
+    };
+    let event = case.start_event();
+    let event = if case.kind.is_paired() { format!("pa_{event} / {event}") } else { event };
+    format!("{engine}/mod/{code}\nstate in {machine}, wildcard on {event}\nclip sends {}", case.done_event())
+}
+
+fn of_kind(case: &Case) -> Vec<&'static str> {
+    let is_fnis = case.format == Format::Fnis;
+    match case.broken {
+        Some(Broken::NoFile) => return vec!["Broken on purpose: the file is missing. A patcher may stop at it."],
+        Some(Broken::NoAnimationPath) => {
+            return vec!["Broken on purpose: not in animationNames. The events come, but nothing moves."];
+        }
+        Some(Broken::NoTransition) => return vec!["Broken on purpose: no transition. NG is right."],
+        None => {}
+    }
+    match case.kind {
+        Kind::B if case.game_animation().is_some() => {
+            vec!["Nemesis cannot add animations to this creature: the state plays one of the game."]
+        }
+        Kind::B => vec![],
+        Kind::Md => {
+            vec!["MD is in animationdatasinglefile, found by the NAME OF THE CLIP: namespace_file, not the event."]
+        }
+        Kind::Rd => {
+            vec!["RD is in the same data as MD. Without bAnimationDriven in the state, the actor does not turn."]
+        }
+        Kind::S | Kind::So => vec!["Each step ends into the next one: the done event is sent by the last."],
+        Kind::O if is_fnis => vec!["Entering the state sends AnimObjLoad and AnimObjDraw, with the object as payload."],
+        Kind::O => vec![
+            "Entering the state sends AnimObjLoad and AnimObjDraw with the payload (hkbStringEventPayload) AnimObjectIronDagger.",
+            "OK but no dagger: the payload was lost.",
+        ],
+        Kind::T if is_fnis => vec!["OK only if all triggers came in order. The sound (a hammer) must be heard."],
+        Kind::T => vec![
+            "OK only if all triggers came in order. The sound (a hammer) must be heard.",
+            "AnimObjLoad, AnimObjDraw are triggers with a payload: the dagger comes and goes while it plays.",
+        ],
+        Kind::Ofa => vec!["FNIS drops the triggers of an offset arm: only a person can tell."],
+        Kind::Fu | Kind::Fuo => {
+            vec!["The Idles of the plugin have the events. Without a furniture nothing would play."]
+        }
+        Kind::Ch => vec!["Sent while sitting. IdleStop ends it."],
+        Kind::Pa | Kind::Km => vec![
+            "An Idle with pa_EVENT starts it; the game sends EVENT to the target.",
+            "Both actors need the file in an animation set (animationsetdatasinglefile): else they only stand or fall.",
+        ],
+        Kind::AnimVar => vec!["A variable of 0_master. Scripts read it with GetAnimationVariableInt."],
+        Kind::Aa => vec!["The slots are played if the variable FNISaa_mtidle has their number."],
+    }
+}
+
+fn of_format(case: &Case) -> Vec<&'static str> {
+    // The states of these leave to their default by a transition of their own.
+    const WAY_BACK: &str = "The state needs its own transition back on returnToDefault: without, it plays only once.";
+    let has_way_back = case.species.files.return_state.is_some() && !case.kind.is_paired();
+    match case.format {
+        Format::Fnis if case.is_creature_pair() => vec!["Lines of creatures for pa and km: only d-merge reads them."],
+        Format::Fnis if matches!(case.kind.test(), Test::Variable | Test::Alternate) => vec![],
+        Format::Fnis => {
+            vec!["Event hack: not used. The event is that of the list; only the namespace FNISFlyer gets it."]
+        }
+        Format::PandoraNemesis => {
+            vec!["Its animation data is in the syntax of Pandora: Nemesis stops at it (ERR 2004)."]
+        }
+        Format::NemesisExt if has_way_back => vec!["Only d-merge reads it.", WAY_BACK],
+        Format::NemesisExt => vec!["Only d-merge reads it."],
+        Format::Nemesis | Format::PandoraPatch if has_way_back => vec![WAY_BACK],
+        Format::Nemesis | Format::PandoraPatch => vec![],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_box_can_show_all_notes() {
+        for case in crate::all_cases() {
+            let note = note(&case);
+            assert!(note.len() < 700 && note.lines().count() <= 10, "{}: {note}", case.label());
+            assert!(!note.contains(['<', '>']) && note.is_ascii(), "{}: {note}", case.label());
+        }
+    }
+
+    #[test]
+    fn the_syntax_is_that_of_the_list() {
+        let case = Case { species: &crate::spec::CHARACTER, format: Format::Fnis, kind: Kind::O, broken: None };
+        let line = "o -a,TPTSF_Fnis_o_done/2.70 PTSF_Fnis_o ptsf_fnis_o.hkx AnimObjectIronDagger\n";
+        assert!(note(&case).starts_with(line), "{}", note(&case));
+    }
+}

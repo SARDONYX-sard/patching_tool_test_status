@@ -3,45 +3,64 @@
 A Skyrim SE mod to see in the game whether a behavior patcher (FNIS, Nemesis, Pandora, d-merge) did its work.
 Actors stand in a cell of their own; each plays an animation that one patch added, and the script tells if
 the animation ran to its end. `coc PTSFTestCell`, and pull the chain.
+Activate an actor (sneaking, if it plays only then) to read the syntax of its patch, and what to look out for.
 
-Nothing of the game or of other mods is in this repository: the generator makes the mod from the files of the
-game of the user.
+The same code can write the patches of any other mod: see [`patch_gen`](#patch_gen).
 
 ```text
-crates/behavior_patch  a library that writes patches for FNIS, Nemesis and Pandora; knows nothing of this mod
-crates/ptsf_gen     the generator of this mod: which tests there are, the plugin, the fomod
-scripts/source      the Papyrus scripts
+crates/patch_gen       the program: writes the animations of a mod as FNIS, Nemesis and Pandora patches, from a JSON file
+crates/behavior_patch  the library that it uses
+crates/ptsf_gen        the test mod: which tests there are, the plugin, the fomod. The command `dist` of `patch_gen`
+scripts                the Papyrus scripts of the test mod
 ```
 
-## Build
-
-Needs Windows, Rust, Skyrim SE with the Creation Kit (for its Papyrus compiler; unpack `Data/Scripts.zip`), and
-`hkxc` of [serde-hkx-enhanced](https://github.com/SARDONYX-sard/serde-hkx-enhanced/releases).
+## patch_gen
 
 ```sh
-hkxc bsa unpack "<Skyrim>/Data/Skyrim - Animations.bsa" -o target/vanilla
-cargo run --release   # writes dist/, an fomod: zip it, and install it with a mod manager
+cargo run --release -- example > mymod.json   # an example, to change
+cargo run --release -- generate mymod.json    # writes out/fnis, out/nemesis, ...
+cargo run --release -- actors                 # who can play an animation
+cargo run --release -- generate --help        # all keys of the file
 ```
-
-`cargo run --release -- --help` shows all options. They can be in a JSON file too. All keys are optional, a path is
-relative to the folder of the file, and an option of the command line wins:
 
 ```json
 {
-  "skyrim": "D:/Steam/steamapps/common/Skyrim Special Edition",
-  "vanilla": "target/vanilla",
-  "scripts": "scripts",
-  "out": "dist",
-  "work": "target/build"
+  "name": "My Mod",
+  "code": "mymod",
+  "namespace": "MyMod",
+  "formats": ["fnis", "nemesis", "pandora", "nemesis_ext"],
+  "source": "animations",
+  "animations": [
+    { "event": "MyWave", "file": "wave.hkx", "sends": [{ "event": "MyWaveDone", "time": 1.8 }] },
+    { "type": "kill_move", "actors": ["draugr"], "event": "MyKill", "file": "kill.hkx", "formats": ["fnis", "nemesis"] }
+  ]
 }
 ```
 
+The actors, events, paths of the animations, ids of the states, motions and formats can be chosen. What a format cannot
+have is an error, never left out silently.
+
+All formats but `fnis` need the behaviors of your game, as a patch has whole objects of them in it. They are read from
+its `Skyrim - Animations.bsa`: nothing has to be unpacked, and nothing of the game is in this repository. On Windows the
+installed game is found by itself; else give its folder with `--skyrim`.
+
+| Format | Read by | Cannot have |
+|---|---|---|
+| `fnis` | FNIS, Pandora, d-merge. Pairs of creatures: d-merge | a `path` outside of the folder of the mod |
+| `nemesis` | Nemesis, Pandora, d-merge | new animations of most creatures; what only FNIS has |
+| `pandora_nemesis` | Pandora, d-merge | the same |
+| `nemesis_ext` | d-merge | what only FNIS has |
+| `pandora` | Pandora | animations of two actors, `motion`; what only FNIS has |
+
+## The test mod
+
+Needs Windows, Skyrim SE with the Creation Kit (for its Papyrus compiler; unpack `Data/Scripts.zip`):
+
 ```sh
-cargo run --release -- --print-config > ptsf.json   # the settings that are used now, to start from
-cargo run --release -- --config ptsf.json
+cargo dist   # writes dist/, an fomod: zip it, and install it with a mod manager. `cargo dist --help` has options
 ```
 
-## Patches of your own
+## The library
 
 `crates/behavior_patch` can be used without the test mod. Say what the mod adds, and it writes the files:
 
@@ -51,7 +70,7 @@ cargo run --release -- --config ptsf.json
 | the same `Vec<Addition>` (`Play` only) | `nemesis::pandora_mod` | a Pandora patch |
 | `Vec<fnis::Entry>`: the lines of an FNIS list | `fnis::fnis_mod` | the list and its behavior |
 
-`actors` has the files of each kind of actor. The first two need the unpacked files of the game (`Game::read`).
+`actors` has the files of each kind of actor. The first two need the game (`GameFiles`).
 There is an example in `crates/behavior_patch/src/lib.rs`; `cargo doc -p behavior_patch --open` shows it.
 
 ## License

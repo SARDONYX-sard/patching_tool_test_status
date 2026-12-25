@@ -16,6 +16,22 @@ pub struct Trigger {
     pub local_time: f32,
     pub event: String,
     pub relative_to_end: bool,
+    /// The name of an `hkbStringEventPayload`.
+    pub payload: Option<String>,
+}
+
+impl Trigger {
+    /// `time`: seconds from the start.
+    #[must_use]
+    pub const fn new(time: f32, event: String) -> Self {
+        Self { local_time: time, event, relative_to_end: false, payload: None }
+    }
+
+    /// `time`: seconds from the end, negative.
+    #[must_use]
+    pub const fn before_end(time: f32, event: String) -> Self {
+        Self { local_time: time, event, relative_to_end: true, payload: None }
+    }
 }
 
 /// A transition of a state machine, to a state of it on an event.
@@ -186,7 +202,7 @@ pub fn clip_triggers(name: &str, triggers: &[Trigger]) -> String {
 \t\t\t\t\t<hkparam name=\"event\">
 \t\t\t\t\t\t<hkobject>
 \t\t\t\t\t\t\t<hkparam name=\"id\">{}</hkparam>
-\t\t\t\t\t\t\t<hkparam name=\"payload\">null</hkparam>
+\t\t\t\t\t\t\t<hkparam name=\"payload\">{}</hkparam>
 \t\t\t\t\t\t</hkobject>
 \t\t\t\t\t</hkparam>
 \t\t\t\t\t<hkparam name=\"relativeToEndOfClip\">{}</hkparam>
@@ -194,7 +210,10 @@ pub fn clip_triggers(name: &str, triggers: &[Trigger]) -> String {
 \t\t\t\t\t<hkparam name=\"isAnnotation\">false</hkparam>
 \t\t\t\t</hkobject>
 ",
-            trigger.local_time, trigger.event, trigger.relative_to_end
+            trigger.local_time,
+            trigger.event,
+            trigger.payload.as_deref().unwrap_or("null"),
+            trigger.relative_to_end
         );
     }
     out.push_str("\t\t\t</hkparam>\n");

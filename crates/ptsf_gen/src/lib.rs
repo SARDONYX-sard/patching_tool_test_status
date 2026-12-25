@@ -1,6 +1,6 @@
 //! Makes the mod Patching Tool Test Status from nothing but the files of the game of the user.
 //!
-//! `ptsf_gen --help` has the options, see [`config`].
+//! It is the command `dist` of `patch_gen`, see [`Options`].
 //!
 //! Each part is a folder of `--out`, like a mod of Mod Organizer, and an option of the fomod:
 //!
@@ -16,18 +16,21 @@
 //!                reads, and those of the human
 //! dist/fomod     the installer: `dist` is the package
 //! ```
-mod config;
 mod fomod;
 mod kind;
+mod note;
 mod papyrus;
 mod plugin;
 mod spec;
 
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
-use behavior_patch::{Addition, Files, Game, ModInfo, Syntax, anim, fnis, hkx_io, nemesis};
-use clap::Parser as _;
-use config::Config;
+use behavior_patch::{
+    Addition, Files, Game, GameFiles, ModInfo, Syntax, anim, fnis, game_files::installed_skyrim, hkx_io, nemesis,
+};
 use kind::Kind;
 use spec::{Broken, Case, Format, Species};
 
@@ -64,30 +67,47 @@ fn part_of(case: &Case) -> &'static str {
     }
 }
 
-fn main() {
-    if let Err(error) = run() {
-        eprintln!("error: {error}");
-        std::process::exit(1);
-    }
+/// Where the files of the game are, and where the mod goes.
+#[derive(Debug, clap::Args)]
+pub struct Options {
+    /// The game, with the Papyrus compiler of the Creation Kit [default: as the registry of Windows has it]
+    #[arg(short, long, value_name = "DIR")]
+    skyrim: Option<PathBuf>,
+
+    /// Read the behaviors and skeletons from here: `Skyrim - Animations.bsa`, or a folder with its unpacked `meshes`
+    /// [default: the archive of the game]
+    #[arg(long, value_name = "PATH")]
+    vanilla: Option<PathBuf>,
+
+    /// The folder `scripts` of the repository
+    #[arg(long, value_name = "DIR", default_value = "scripts")]
+    scripts: PathBuf,
+
+    /// Where the mod goes. The folders of its parts in it (`core`, `fnis`, ...) are replaced
+    #[arg(short, long, value_name = "DIR", default_value = "dist")]
+    out: PathBuf,
+
+    /// For files that are needed only while the mod is made
+    #[arg(long, value_name = "DIR", default_value = "target/build")]
+    work: PathBuf,
 }
 
-fn run() -> Result<(), String> {
-    let args = config::Args::parse();
-    let print_config = args.print_config;
-    let config = args.config()?;
-    if print_config {
-        println!("{}", serde_json::to_string_pretty(&config).map_err(|error| error.to_string())?);
-        return Ok(());
-    }
-    config.check()?;
-    let (vanilla, out) = (&config.vanilla, &config.out);
+/// Makes the mod.
+///
+/// # Errors
+/// A file of the game is missing, or a script does not compile.
+pub fn generate(options: &Options) -> Result<(), String> {
+    let out = &options.out;
+    let skyrim = options.skyrim.clone().or_else(installed_skyrim);
+    let skyrim = skyrim.ok_or("Skyrim Special Edition was not found: give its folder with --skyrim")?;
+    let game = &GameFiles::open(options.vanilla.as_ref().unwrap_or(&skyrim))?;
 
     let cases = all_cases();
     let mut parts: BTreeMap<&str, Files> = BTreeMap::new();
-    add_animations(vanilla, &cases, &mut parts)?;
+    add_animations(game, &cases, &mut parts)?;
     add_fnis(&cases, &mut parts)?;
-    add_patches(vanilla, &cases, &mut parts)?;
-    add_core(&cases, &config, &mut parts)?;
+    add_patches(game, &cases, &mut parts)?;
+    add_core(&cases, options, &skyrim, &mut parts)?;
     parts.insert("fomod", fomod::files());
 
     for (part, files) in &parts {
@@ -103,7 +123,7 @@ fn run() -> Result<(), String> {
 }
 
 /// One animation for each format of each species. Broken cases use those of their format.
-fn add_animations(vanilla: &Path, cases: &[Case], parts: &mut BTreeMap<&str, Files>) -> Result<(), String> {
+fn add_animations(files: &GameFiles, cases: &[Case], parts: &mut BTreeMap<&str, Files>) -> Result<(), String> {
     let mut skeletons: BTreeMap<&str, rig::Skeleton> = BTreeMap::new();
     for case in cases {
         if case.broken == Some(Broken::NoFile) || case.game_animation().is_some() {
@@ -111,13 +131,12 @@ fn add_animations(vanilla: &Path, cases: &[Case], parts: &mut BTreeMap<&str, Fil
         }
         let species: &Species = case.species;
         if !skeletons.contains_key(species.files.name) {
-            let path = vanilla.join("meshes").join(species.files.folder).join(species.files.skeleton);
-            skeletons.insert(species.files.name, hkx_io::read_skeleton(&path)?);
+            skeletons.insert(species.files.name, hkx_io::read_skeleton(files, species.files)?);
         }
         // The first actor of an animation for two is a human.
         if case.kind.is_paired() && !skeletons.contains_key(spec::CHARACTER.files.name) {
-            let path = vanilla.join("meshes").join(spec::CHARACTER.files.folder).join(spec::CHARACTER.files.skeleton);
-            skeletons.insert(spec::CHARACTER.files.name, hkx_io::read_skeleton(&path)?);
+            let human = spec::CHARACTER.files;
+            skeletons.insert(human.name, hkx_io::read_skeleton(files, human)?);
         }
         let skeleton = &skeletons[species.files.name];
         let human = skeletons.get(spec::CHARACTER.files.name);
@@ -259,12 +278,12 @@ fn first_state_id(code: &str) -> i32 {
 }
 
 /// Nemesis, Pandora, and Pandora Nemesis syntax: one mod code for each, and one for the broken ones.
-fn add_patches(vanilla: &Path, cases: &[Case], parts: &mut BTreeMap<&str, Files>) -> Result<(), String> {
+fn add_patches(files: &GameFiles, cases: &[Case], parts: &mut BTreeMap<&str, Files>) -> Result<(), String> {
     let mut groups: BTreeMap<&str, Vec<Case>> = BTreeMap::new();
     for case in cases.iter().filter(|case| case.format != Format::Fnis) {
         groups.entry(code_of(case)).or_default().push(*case);
     }
-    let game = Game::read(vanilla, groups.values().flatten().map(|case| case.species.files))?;
+    let game = Game::read(files, groups.values().flatten().map(|case| case.species.files))?;
     for (code, group) in groups {
         let first = &group[0];
         let name = match first.broken {
@@ -290,7 +309,7 @@ fn cases_table(cases: &[Case]) -> String {
         ["part", "species", "folder", "format", "broken", "kind", "start", "done", "clip", "animation", "motion"];
     let mut out = header.join("\t");
     out.push_str(
-        "\tnemesis_characters\tmaster\tcharacters\tanim_data\treturn\tstep_events\tstep_files\tdone_trigger\n",
+        "\tnemesis_characters\tmaster\tcharacters\tanim_data\treturn\tstep_events\tstep_files\tdone_trigger\tobject\ttriggers\n",
     );
     for case in cases {
         let row = [
@@ -320,6 +339,8 @@ fn cases_table(cases: &[Case]) -> String {
                 |animation| format!("Animations\\{}", animation.path),
             ),
             case.kind.has_done_trigger().to_string(),
+            case.kind.object().unwrap_or_default().to_owned(),
+            case.trigger_events().join(";"),
         ];
         out.push_str(&row.join("\t"));
         out.push('\n');
@@ -343,15 +364,15 @@ fn pandora_targets(cases: &[Case]) -> String {
 }
 
 /// The plugin with the test cell, and the scripts.
-fn add_core(cases: &[Case], config: &Config, parts: &mut BTreeMap<&str, Files>) -> Result<(), String> {
+fn add_core(cases: &[Case], options: &Options, skyrim: &Path, parts: &mut BTreeMap<&str, Files>) -> Result<(), String> {
     let core = parts.entry("core").or_default();
     let xml = plugin::xml(cases);
     core.insert(plugin::FILE_NAME.to_owned(), plugin::to_esp(&xml)?);
-    let (scripts, work) = (&config.scripts, &config.work);
+    let (scripts, work) = (&options.scripts, &options.work);
     std::fs::create_dir_all(work).map_err(|error| format!("{}: {error}", work.display()))?;
     let path = work.join("plugin.xml");
     std::fs::write(&path, &xml).map_err(|error| format!("{}: {error}", path.display()))?;
-    papyrus::add(&scripts.join("source"), &scripts.join("stubs"), &config.skyrim, work, core)
+    papyrus::add(&scripts.join("source"), &scripts.join("stubs"), skyrim, work, core)
 }
 
 fn write_part(folder: &Path, files: &Files) -> Result<(), String> {
@@ -405,16 +426,14 @@ mod tests {
     }
 
     /// The animations of the game's skeletons, written as hkx and read again: each arm points where its
-    /// format says. Needs the unpacked files of the game in `target/vanilla/` (not in git); without them, it does
-    /// nothing.
+    /// format says. Needs the game; without it, it does nothing.
     #[test]
     fn arms_point_where_the_format_says_after_a_round_trip() {
-        let vanilla = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla");
+        let Ok(files) = GameFiles::find(None) else { return };
         for species in
             [&spec::CHARACTER, &spec::TROLL].into_iter().chain(spec::MORE_CREATURES).chain(spec::PAIR_CREATURES)
         {
-            let path = vanilla.join("meshes").join(species.files.folder).join(species.files.skeleton);
-            let Ok(skeleton) = hkx_io::read_skeleton(&path) else { return };
+            let skeleton = hkx_io::read_skeleton(&files, species.files).unwrap();
             for format in Format::ALL {
                 let aims = (species.motions)(format);
                 let animation = anim::make(&skeleton, species.base, aims, spec::DURATION).unwrap();
@@ -441,17 +460,14 @@ mod paired_tests {
     use super::*;
 
     fn skeleton_of(species: &Species) -> Option<rig::Skeleton> {
-        let vanilla = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla");
-        hkx_io::read_skeleton(&vanilla.join("meshes").join(species.files.folder).join(species.files.skeleton)).ok()
+        let files = GameFiles::find(None).ok()?;
+        Some(hkx_io::read_skeleton(&files, species.files).unwrap())
     }
 
     /// The creatures that a Nemesis patch gives no animation play one that is in their character file, and to its end.
     #[test]
     fn the_animations_of_the_game_are_as_the_game_has_them() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla/meshes");
-        if !folder.exists() {
-            return;
-        }
+        let Ok(game) = GameFiles::find(None) else { return };
         for case in all_cases() {
             let files = case.species.files;
             let is_nemesis = matches!(case.format, Format::Nemesis | Format::PandoraNemesis);
@@ -459,14 +475,13 @@ mod paired_tests {
                 assert!(!is_nemesis || files.nemesis_knows_characters, "{}: cannot be registered", case.label());
                 continue;
             };
-            let folder = folder.join(files.folder);
             for character in files.characters {
-                let character = behavior_patch::vanilla::Behavior::read(&folder.join(character)).unwrap();
+                let character = behavior_patch::vanilla::Behavior::read(&game, &files.path(character)).unwrap();
                 let data = character.first_of_class("hkbCharacterStringData").unwrap();
                 let known = character.index_in(data, "animationNames", &case.anim_game_path());
                 assert!(known.is_some(), "{}: {}", files.name, animation.path);
             }
-            let bytes = std::fs::read(folder.join("animations").join(animation.path)).unwrap();
+            let bytes = game.read(&files.path(&format!("animations/{}", animation.path))).unwrap();
             let xml = hkx::write_xml(&hkx::read_bytes(&bytes).unwrap()).unwrap();
             let (_, duration) = xml.split_once("<hkparam name=\"duration\">").unwrap();
             let duration: f32 = duration.split_once('<').unwrap().0.parse().unwrap();
@@ -526,9 +541,7 @@ mod paired_tests {
     /// Sitting: the hips on the seat, the feet on the floor; the hand that eats at the head.
     #[test]
     fn a_seated_actor_fits_a_chair() {
-        let vanilla = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla");
-        let path = vanilla.join("meshes").join(spec::CHARACTER.files.folder).join(spec::CHARACTER.files.skeleton);
-        let Ok(skeleton) = hkx_io::read_skeleton(&path) else { return };
+        let Some(skeleton) = skeleton_of(&spec::CHARACTER) else { return };
         let poses = kind::seat_poses(Kind::Ch, 0).unwrap();
         let animation = anim::make_moves(&skeleton, spec::CHARACTER.base, poses, spec::DURATION).unwrap();
         let at = |frame, bone| anim::bone_positions(&skeleton, &animation, frame)[bone];

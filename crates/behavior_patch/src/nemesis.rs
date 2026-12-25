@@ -18,10 +18,10 @@
 //!
 //! A Nemesis patch is the whole object of the game, with the added lines between `MOD_CODE` markers. So the
 //! objects come from the files of the user, see [`Game`].
-use std::{collections::BTreeMap, fmt::Write as _, path::Path};
+use std::{collections::BTreeMap, fmt::Write as _};
 
 use crate::{
-    Addition, Files, Motion, Pair, PairKind, Play,
+    Addition, Files, GameFiles, Motion, Pair, PairKind, Play, Sent,
     actors::{ActorFiles, CHARACTER},
     anim_sets::{self, AnimSets},
     hkb::{self, PairRole, StateEvents, Transition, Trigger},
@@ -100,6 +100,28 @@ struct Machine {
 }
 
 impl Edits {
+    /// Those that neither the game nor this mod has yet.
+    fn add_events<'a>(&mut self, templates: &Templates, events: impl IntoIterator<Item = &'a str>) {
+        for event in events {
+            if !templates.has_event(event) && !self.events.iter().any(|known| known == event) {
+                self.events.push(event.to_owned());
+            }
+        }
+    }
+
+    /// The triggers that send events, with new objects for their payloads.
+    fn triggers(&mut self, sends: &[Sent], names: &mut Names<'_>, at: impl Fn(&Sent) -> Trigger) -> Vec<Trigger> {
+        let trigger = |sent: &Sent| {
+            let payload = sent.payload.as_ref().map(|text| {
+                let name = names.next();
+                self.objects.push((name.clone(), hkb::string_payload(&name, text)));
+                name
+            });
+            Trigger { payload, ..at(sent) }
+        };
+        sends.iter().map(trigger).collect()
+    }
+
     /// Adds a state to a state machine, and the wildcard transition to it.
     fn add_state(&mut self, machine: &'static str, state: String, transition: Option<Transition>) {
         if let Some(known) = self.machines.iter_mut().find(|known| known.name == machine) {
@@ -138,12 +160,12 @@ struct Templates {
 }
 
 impl Templates {
-    fn read(vanilla: &Path, actor: &ActorFiles) -> Result<Self, String> {
-        let folder = vanilla.join("meshes").join(actor.folder);
-        let master = Behavior::read(&folder.join(actor.master))?;
+    fn read(files: &GameFiles, actor: &ActorFiles) -> Result<Self, String> {
+        let read = |file: &str| Behavior::read(files, &actor.path(file));
+        let master = read(actor.master)?;
         let mut characters = Vec::new();
         for character in actor.characters {
-            characters.push((stem(character).to_owned(), Behavior::read(&folder.join(character))?));
+            characters.push((stem(character).to_owned(), read(character)?));
         }
         let missing = |what: &str| format!("{}: no {what} in the behaviors", actor.name);
         let string_data =
@@ -179,19 +201,23 @@ pub struct Game {
     sets: AnimSets,
 }
 
+/// `DefaultMale~1` of the animation data is `DefaultMaleData~DefaultMale` in the animation sets.
+fn sets_project(project: &str) -> String {
+    let project = project.split('~').next().unwrap_or(project);
+    format!("{project}Data~{project}")
+}
+
 impl Game {
-    /// `vanilla`: a folder with `meshes`, unpacked from `Skyrim - Animations.bsa`.
-    ///
     /// # Errors
     /// A file is missing, or does not have the objects.
-    pub fn read(vanilla: &Path, actors: impl IntoIterator<Item = &'static ActorFiles>) -> Result<Self, String> {
+    pub fn read(files: &GameFiles, actors: impl IntoIterator<Item = &'static ActorFiles>) -> Result<Self, String> {
         let mut templates = BTreeMap::new();
         for actor in actors {
             if !templates.contains_key(actor.name) {
-                templates.insert(actor.name, Templates::read(vanilla, actor)?);
+                templates.insert(actor.name, Templates::read(files, actor)?);
             }
         }
-        Ok(Self { templates, sets: AnimSets::read(vanilla)? })
+        Ok(Self { templates, sets: AnimSets::read(files)? })
     }
 
     fn templates(&self, actor: &ActorFiles) -> Result<&Templates, String> {
@@ -295,12 +321,10 @@ fn edits_of(
             edits.add_state(machine, state, Some(transition));
             edits.events.push(event);
         }
-        edits.events.extend(pair.sends.iter().map(|sent| sent.event.clone()));
+        edits.add_events(templates, pair.sends.iter().map(|sent| sent.event.as_str()));
         // The draugr knows the events of kill moves, but not `2_PairEnd`.
         for event in roles(actor, pair).iter().flat_map(|&role| pair_ends(actor, pair.kind, role)) {
-            if !templates.has_event(event) && !edits.events.iter().any(|known| known == event) {
-                edits.events.push((*event).to_owned());
-            }
+            edits.add_events(templates, [*event]);
         }
     }
 
@@ -309,7 +333,7 @@ fn edits_of(
         let state_id = new_state_id()?;
 
         edits.events.push(play.event.clone());
-        edits.events.extend(play.sends.iter().map(|sent| sent.event.clone()));
+        edits.add_events(templates, play.sends.iter().map(|sent| sent.event.as_str()));
         let transition = Transition {
             event: event_id(&play.event),
             to_state_id: state_id,
@@ -343,17 +367,28 @@ fn edits_of(
             edits.objects.push((name.clone(), hkb::transition_array(&name, &[transition])));
             name
         });
-        let events = StateEvents { transitions: way_back.as_deref(), ..StateEvents::default() };
+        let [enter, exit] = match &play.object {
+            Some(object) => {
+                let [payload, enter, exit] = [names.next(), names.next(), names.next()];
+                let shows = [(event_id("AnimObjLoad"), &*payload), (event_id("AnimObjDraw"), &*payload)];
+                let hides = [(event_id("AnimObjectUnequip"), "null")];
+                edits.add_events(templates, ["AnimObjLoad", "AnimObjDraw", "AnimObjectUnequip"]);
+                edits.objects.push((payload.clone(), hkb::string_payload(&payload, object)));
+                edits.objects.push((enter.clone(), hkb::event_properties(&enter, &shows)));
+                edits.objects.push((exit.clone(), hkb::event_properties(&exit, &hides)));
+                [Some(enter), Some(exit)]
+            }
+            None => [None, None],
+        };
+        let events = StateEvents { enter: enter.as_deref(), exit: exit.as_deref(), transitions: way_back.as_deref() };
         let state_xml = hkb::state_info_with(&state, &play.event, state_id, &generator, &events);
         edits.objects.push((state.clone(), state_xml));
         edits
             .objects
             .push((clip.clone(), hkb::clip_generator(&clip, &play.clip, &play.animation, Some(&triggers), true)));
-        let before_end =
-            |local_time, event: &str| Trigger { local_time, event: event_id(event), relative_to_end: true };
-        let mut sent: Vec<Trigger> =
-            play.sends.iter().map(|sent| before_end(sent.time - play.duration, &sent.event)).collect();
-        sent.push(before_end(-0.05, actor.return_event));
+        let mut sent = edits
+            .triggers(&play.sends, names, |sent| Trigger::before_end(sent.time - play.duration, event_id(&sent.event)));
+        sent.push(Trigger::before_end(-0.05, event_id(actor.return_event)));
         edits.objects.push((triggers.clone(), hkb::clip_triggers(&triggers, &sent)));
     }
     Ok(edits)
@@ -393,12 +428,12 @@ fn pair_state(
     let is_kill_move = pair.kind == PairKind::KillMove;
     let [clip, triggers, sync] = [names.next(), names.next(), names.next()];
 
-    let at = |local_time, event: &str| Trigger { local_time, event: event_id(event), relative_to_end: false };
+    let at = |time, event: &str| Trigger::new(time, event_id(event));
     let mut sent = Vec::new();
     if is_kill_move {
         sent.push(at(0.0, if role == PairRole::First { "NPCKillMoveStart" } else { "2_KillMoveStart" }));
     }
-    sent.extend(pair.sends.iter().map(|sent| at(sent.time, &sent.event)));
+    sent.extend(edits.triggers(&pair.sends, names, |sent| at(sent.time, &sent.event)));
     sent.extend(pair_ends(actor, pair.kind, role).iter().map(|event| at(pair.duration, event)));
     let clip_name = format!("{event}_Clip");
     let clip_xml = hkb::clip_generator(&clip, &clip_name, &pair.animation, Some(&triggers), true);
@@ -564,9 +599,7 @@ fn add_anim_sets(
 ) -> Result<(), String> {
     let Some(place) = actor.pairs.filter(|_| !pairs.is_empty()) else { return Ok(()) };
     for project in actor.anim_data {
-        // `DefaultMale~1` of the animation data is `DefaultMaleData~DefaultMale` here.
-        let project = project.split('~').next().unwrap_or(project);
-        let project = format!("{project}Data~{project}");
+        let project = sets_project(project);
         let folder = format!("{root}/animationsetdatasinglefile/{project}");
         if let Some(set) = place.set {
             let animations: Vec<String> = pairs.iter().map(|pair| pair.animation.clone()).collect();
@@ -607,6 +640,8 @@ pub fn pandora_mod(info: &ModInfo<'_>, additions: &[Addition], game: &Game) -> R
     {
         return Err(format!("{}: a patch of Pandora cannot have pairs, use `nemesis_mod`", pair.event));
     }
+    let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let (name, author) = (escape(name), escape(author));
     let mut files = Files::new();
     let root = format!("Pandora_Engine/mod/{code}");
     let info_xml = format!(

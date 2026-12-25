@@ -73,10 +73,22 @@ dependencies = [
 name = "behavior_patch"
 version = "0.1.0"
 dependencies = [
+ "bsa",
  "hkx",
  "hkxcmd_ids",
  "rig",
  "rig_hkx",
+]
+
+[[package]]
+name = "bsa"
+version = "0.0.0"
+source = "git+https://github.com/SARDONYX-sard/serde-hkx-enhanced?tag=0.4.0#f3ac6ae394fdb392e391a286c12c4c7eb8a5883d"
+dependencies = [
+ "hkx_stdx",
+ "lz4_flex",
+ "memmap2",
+ "miniz_oxide",
 ]
 
 [[package]]
@@ -181,10 +193,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "libc"
+version = "0.2.192"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+
+[[package]]
+name = "lz4_flex"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f56455fff36934a9500d69062aec1c77037179b6f0669e4d5d6b72b84722d6a3"
+dependencies = [
+ "twox-hash",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+
+[[package]]
+name = "memmap2"
+version = "0.9.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "miniz_oxide"
@@ -200,6 +236,17 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+
+[[package]]
+name = "patch_gen"
+version = "0.1.0"
+dependencies = [
+ "behavior_patch",
+ "clap",
+ "ptsf_gen",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "proc-macro2"
@@ -220,8 +267,6 @@ dependencies = [
  "hkx",
  "rig",
  "rig_hkx",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -310,6 +355,12 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "twox-hash"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 
 [[package]]
 name = "unicode-ident"

@@ -34,6 +34,7 @@ use std::fmt::Write as _;
 
 use crate::{
     kind::{ANIM_VAR, Kind, Test, alternate, second_actor_forward},
+    note,
     spec::{CHARACTER, Case, Format, Template},
 };
 
@@ -400,7 +401,7 @@ impl TestActor<'_> {
         if case.kind == Kind::B && case.broken.is_none() {
             return None; // What the row is about.
         }
-        let broken = case.broken.map(|broken| format!(" {}", broken.tag())).unwrap_or_default();
+        let broken = case.broken.map_or_default(|broken| format!(" {}", broken.tag()));
         Some(format!("{}{broken}", case.kind.name()))
     }
 
@@ -423,7 +424,7 @@ impl TestActor<'_> {
             _ if self.case().is_creature_pair() => String::new(),
             label => format!(" ({label})"),
         };
-        let test = self.only_test().map(|test| format!(" {test}")).unwrap_or_default();
+        let test = self.only_test().map_or_default(|test| format!(" {test}"));
         format!("{}{template}: {}{test}", self.case().species.files.name, self.case().format.label())
     }
 }
@@ -608,7 +609,13 @@ fn chains(xml: &mut Xml, row: &Row<'_>) {
 fn message(xml: &mut Xml, row: &Row<'_>) {
     xml.open_record("MESG", row.message, 0);
     xml.text("EDID", &format!("PTSF_{}_Message", row.kind.tag));
-    xml.text("DESC", &format!("{}: what should the row do?", row.kind.name));
+    xml.text(
+        "DESC",
+        &format!(
+            "{}: what should the row do?\n(Activate an actor for its notes, sneaking if it plays only then.)",
+            row.kind.name
+        ),
+    );
     xml.text("FULL", "Patching Tool Test Status");
     xml.data("INAM", &[0; 4]);
     xml.data("DNAM", &Bytes::default().u32(1).0); // a message box
@@ -757,6 +764,8 @@ fn npc(xml: &mut Xml, actor: &TestActor<'_>) {
     let (starts, dones) = (of_each(Case::start_event), of_each(Case::done_event));
     let expected = of_each(|case| case.motion().to_owned());
     let label = actor.name();
+    let notes = of_each(note::note);
+    let triggers = case.trigger_events();
     // A sequence has a clip for each step.
     let longest = actor.cases.iter().map(|case| case.kind.steps()).max().unwrap_or(1);
     let mode = match case.kind.test() {
@@ -782,11 +791,18 @@ fn npc(xml: &mut Xml, actor: &TestActor<'_>) {
         ("StartEvents", Property::Texts(&starts)),
         ("DoneEvents", Property::Texts(&dones)),
         ("Expected", Property::Texts(&expected)),
+        ("Notes", Property::Texts(&notes)),
         ("Mode", Property::Text(mode)),
         ("Repeats", Property::Bool(repeats)),
         ("DefaultTests", Property::Int(actor.row.default_tests)),
         ("Timeout", Property::Float(timeout)),
     ];
+    if !triggers.is_empty() {
+        properties.push(("Triggers", Property::Texts(&triggers)));
+    }
+    if case.format == Format::Fnis && case.kind == Kind::B && case.species.files.is_character() {
+        properties.push(("ChecksFlyer", Property::Bool(true)));
+    }
     if actor.seat.is_none() {
         let [x, y, _] = actor.position;
         properties.extend([

@@ -49,6 +49,12 @@ impl ActorFiles {
         self.name == "character"
     }
 
+    /// A file of [`Self::folder`], e.g. [`Self::skeleton`], as [`crate::GameFiles`] reads it.
+    #[must_use]
+    pub fn path(&self, file: &str) -> String {
+        format!("meshes/{}/{file}", self.folder)
+    }
+
     /// `FNIS_<namespace>_List.txt`, or `FNIS_<namespace>_<creature>_List.txt`.
     #[must_use]
     pub fn fnis_list_name(&self, namespace: &str) -> String {
@@ -69,6 +75,32 @@ impl ActorFiles {
         }
     }
 }
+
+/// All actors that are described here.
+pub static ALL: [&ActorFiles; 22] = [
+    &CHARACTER,
+    &TROLL,
+    &BEAR,
+    &WOLF,
+    &SABRECAT,
+    &SPRIGGAN,
+    &GIANT,
+    &FALMER,
+    &DEER,
+    &CHICKEN,
+    &SKEEVER,
+    &HAGRAVEN,
+    &FROSTBITE_SPIDER,
+    &STEAM_CENTURION,
+    &GARGOYLE,
+    &CHAURUS_FLYER,
+    &RIEKLING,
+    &BOAR,
+    &SCRIB,
+    &LURKER,
+    &BALLISTA,
+    &DRAUGR,
+];
 
 pub static CHARACTER: ActorFiles = ActorFiles {
     name: "character",

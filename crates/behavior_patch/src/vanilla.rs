@@ -4,10 +4,10 @@
 //! that a patch changes are copied from the behavior of the game when the mod is made.
 //!
 //! ```text
-//! <vanilla dir>/meshes/actors/character/behaviors/0_master.hkx
+//! meshes/actors/character/behaviors/0_master.hkx
 //!   -> XML with the object IDs of hkxcmd (`#0340`), which Nemesis and Pandora use
 //! ```
-use std::path::Path;
+use crate::GameFiles;
 
 /// One behavior file as XML.
 #[derive(Debug)]
@@ -18,9 +18,9 @@ pub struct Behavior {
 impl Behavior {
     /// # Errors
     /// The file cannot be read, or is no hkx file.
-    pub fn read(path: &Path) -> Result<Self, String> {
-        let error = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
-        let bytes = std::fs::read(path).map_err(|e| error(&e))?;
+    pub fn read(files: &GameFiles, name: &str) -> Result<Self, String> {
+        let error = |error: &dyn std::fmt::Display| format!("{name}: {error}");
+        let bytes = files.read(name)?;
         let mut document = hkx::read_bytes(&bytes).map_err(|e| error(&e))?;
         document.sort_for_xml();
         hkxcmd_ids::assign_ids(&mut document).map_err(|e| error(&e))?;

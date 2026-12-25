@@ -8,6 +8,7 @@ rust-version.workspace = true
 version.workspace      = true
 
 [dependencies]
+bsa        = { workspace = true }
 hkx        = { workspace = true }
 hkxcmd_ids = { workspace = true }
 rig        = { workspace = true }

@@ -300,9 +300,9 @@ pub fn behavior(namespace: &str, actor: &ActorFiles, entries: &[Entry]) -> Strin
     };
     let sent_triggers = |animation: &Animation| -> Vec<Trigger> {
         let sent = animation.sends.iter();
-        sent.map(|sent| Trigger { local_time: sent.time, event: id(&sent.event), relative_to_end: false }).collect()
+        sent.map(|sent| Trigger::new(sent.time, id(&sent.event))).collect()
     };
-    let default_trigger = Trigger { local_time: -0.05, event: DEFAULT_EVENT.to_string(), relative_to_end: true };
+    let default_trigger = Trigger::before_end(-0.05, DEFAULT_EVENT.to_string());
 
     // `b` and `o`: a state each, in FNISIdlesBehavior.
     let mut names = Names(1000);
@@ -355,7 +355,7 @@ pub fn behavior(namespace: &str, actor: &ActorFiles, entries: &[Entry]) -> Strin
         let mut step_transitions = Vec::new();
         for (index, (step, step_id)) in sequence.steps.iter().zip(1..).enumerate() {
             let [state, clip, triggers] = [names.next(), names.next(), names.next()];
-            let before_end = |event: &str| Trigger { local_time: -0.3, event: id(event), relative_to_end: true };
+            let before_end = |event: &str| Trigger::before_end(-0.3, id(event));
             let step_triggers = if let Some(next) = sequence.steps.get(index.saturating_add(1)) {
                 vec![before_end(&next.event)]
             } else {
@@ -523,7 +523,7 @@ mod tests {
             kind,
             steps: (0..steps).map(step).collect(),
             duration: 3.0,
-            sends: vec![Sent { event: "Wave_done".into(), time: 2.7 }],
+            sends: vec![Sent::new("Wave_done", 2.7)],
             motion: None,
             object: None,
         }

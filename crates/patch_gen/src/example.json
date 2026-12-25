@@ -1,0 +1,44 @@
+{
+  "name": "My Mod",
+  "author": "me",
+  "code": "mymod",
+  "namespace": "MyMod",
+  "formats": ["fnis", "nemesis", "pandora", "nemesis_ext"],
+  "source": "animations",
+  "animations": [
+    {
+      "actors": ["character"],
+      "event": "MyWave",
+      "file": "wave.hkx",
+      "duration": 2.0,
+      "sends": [{ "event": "MyWaveDone", "time": 1.8 }]
+    },
+    {
+      "actors": ["troll", "bear"],
+      "event": "MyRoar",
+      "file": "roar.hkx",
+      "duration": 3.0,
+      "formats": ["fnis", "nemesis_ext"],
+      "motion": {
+        "moves": [{ "time": 3.0, "to": [0, 120, 0] }],
+        "turns": [{ "time": 3.0, "degrees": 90 }]
+      }
+    },
+    {
+      "type": "kill_move",
+      "actors": ["draugr"],
+      "event": "MyKill",
+      "file": "kill.hkx",
+      "duration": 4.0,
+      "formats": ["fnis", "nemesis", "nemesis_ext"]
+    },
+    {
+      "type": "sequence",
+      "steps": [
+        { "event": "MyDance1", "file": "dance1.hkx" },
+        { "event": "MyDance2", "file": "dance2.hkx" }
+      ],
+      "formats": ["fnis"]
+    }
+  ]
+}

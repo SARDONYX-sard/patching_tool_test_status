@@ -47,6 +47,6 @@ jobs:
         shell: bash
       - uses: Swatinem/rust-cache@v2.9.3
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --all-features --locked
