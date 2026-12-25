@@ -1,0 +1,341 @@
+//! The kinds of FNIS animations (`FNIS for Modders` 6.2), and how each is tested.
+//!
+//! ```text
+//! kind     files  in the FNIS behavior   made by the patcher         how it is started in game
+//! b        1      yes                     -                           event
+//! md, rd   1      yes (as b)              animation data              event: moves / turns, and back again
+//! s, so    2      yes (a sequence)        -                           event of the first
+//! o        1      yes (with AnimObject)   -                           event
+//! ofa      1      -                       mt_behavior                 looked at only: FNIS drops `-T` of it
+//! fu, fuo  3      -                       mt_behavior (furniture)     by a furniture of its own (Idles with the
+//!                                                                     events), that the actor uses
+//! ch       4      -                       mt_behavior (chair)         event, while sitting on a chair of the game;
+//!                                                                     looked at only
+//! pa, km   1 (2 actors)  -                0_master (creatures: theirs) an Idle with a second actor as target
+//! AnimVar  0      -                       0_master (a variable)       its value read by the script
+//! AA       2      -                       animations for OAR, or      the variable of the group set by the script: the
+//!                                         clips; variables            idle of the game, each slot, and again
+//! ```
+use behavior_patch::{
+    Motion,
+    anim::{Aim, Body, Pose},
+    fnis::ListKind,
+};
+
+use crate::spec::{Format, Species};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Kind {
+    B,
+    /// `b` with `MD` lines: the animation data moves the actor.
+    Md,
+    /// `b` with `RD` lines: the animation data turns the actor.
+    Rd,
+    S,
+    So,
+    O,
+    Ofa,
+    Fu,
+    Fuo,
+    Ch,
+    Pa,
+    Km,
+    AnimVar,
+    /// Alternate animations (`AAprefix`, `AAset`): others in the place of the standing idle.
+    Aa,
+}
+
+/// How the script tells that a case worked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Test {
+    /// Sends the start event, and waits for the done event.
+    Event,
+    /// Sends the start event; only a person can tell.
+    Look,
+    /// Reads the variable of the graph.
+    Variable,
+    /// Sits down on a furniture whose Idles have the events, then gets up: its last clip sends the done event.
+    Furniture,
+    /// Sits down on a chair of the game, then sends the start event; only a person can tell.
+    Chair,
+    /// Sets the variable of an animation group: only a person can tell which idle is played.
+    Alternate,
+    /// `PlayIdleWithTarget` of an Idle with the start event, by a human, with a second actor.
+    Paired,
+}
+
+/// The `AnimObject` that `o` shows: a dagger of the game, in the right hand.
+pub const ANIM_OBJECT: &str = "AnimObjectIronDagger";
+/// The `AnimObject` that `ch` shows, to eat.
+pub const FOOD: &str = "AnimObjectBread";
+/// The variable of `AnimVar`, and its value.
+pub const ANIM_VAR: (&str, i32) = ("PTSF_FnisVar", 7);
+
+/// The alternate animations of `AA`: slots of the group `_mtidle`, the idle of standing humans.
+pub mod alternate {
+    /// Three letters, in front of the file names.
+    pub const PREFIX: &str = "pts";
+    pub const GROUP: &str = "_mtidle";
+    /// Of `FNIS_aa._mtidle()`
+    pub const GROUP_ID: i32 = 0;
+    /// The animation of the game that is replaced: the only one of the group.
+    pub const REPLACES: &str = "mt_idle.hkx";
+    /// What each slot shows.
+    pub const SLOTS: [&str; 2] = ["both arms out to the sides", "both arms up"];
+}
+
+impl Kind {
+    pub const ALL: [Self; 14] = [
+        Self::B,
+        Self::Md,
+        Self::Rd,
+        Self::S,
+        Self::So,
+        Self::O,
+        Self::Ofa,
+        Self::Fu,
+        Self::Fuo,
+        Self::Ch,
+        Self::Pa,
+        Self::Km,
+        Self::AnimVar,
+        Self::Aa,
+    ];
+
+    /// As in the list: `b`, `so`, `AnimVar`. `md` and `rd` are lines after a `b`: see [`Self::motion_data`].
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::B => "b",
+            Self::Md => "md",
+            Self::Rd => "rd",
+            Self::S => "s",
+            Self::So => "so",
+            Self::O => "o",
+            Self::Ofa => "ofa",
+            Self::Fu => "fu",
+            Self::Fuo => "fuo",
+            Self::Ch => "ch",
+            Self::Pa => "pa",
+            Self::Km => "km",
+            Self::AnimVar => "AnimVar",
+            Self::Aa => "AA",
+        }
+    }
+
+    /// None for those that are no animations of their own.
+    #[must_use]
+    pub const fn list_kind(self) -> Option<ListKind> {
+        Some(match self {
+            Self::B | Self::Md | Self::Rd => ListKind::Basic,
+            Self::S => ListKind::Sequence,
+            Self::So => ListKind::SequenceObject,
+            Self::O => ListKind::Object,
+            Self::Ofa => ListKind::OffsetArm,
+            Self::Fu => ListKind::Furniture,
+            Self::Fuo => ListKind::FurnitureObject,
+            Self::Ch => ListKind::Chair,
+            Self::Pa => ListKind::Paired,
+            Self::Km => ListKind::KillMove,
+            Self::AnimVar | Self::Aa => return None,
+        })
+    }
+
+    /// The `AnimObject` of the animation.
+    #[must_use]
+    pub const fn object(self) -> Option<&'static str> {
+        match self {
+            Self::O => Some(ANIM_OBJECT),
+            Self::Ch => Some(FOOD),
+            _ => None,
+        }
+    }
+
+    /// `MD` and `RD`, always both, as in the list of FNIS Flyer. Both back to the start, so that the actor can repeat
+    /// it, and before the clip ends: the state is left 0.05 seconds earlier, and what is left of the motion would add
+    /// up each time.
+    #[must_use]
+    pub fn motion_data(self) -> Option<Motion> {
+        const STAY: (f32, [f32; 3]) = (3.0, [0.0; 3]);
+        match self {
+            Self::Md => {
+                Some(Motion { moves: vec![(1.25, [0.0, 60.0, 0.0]), (2.5, [0.0; 3]), STAY], turns: vec![(3.0, 0.0)] })
+            }
+            Self::Rd => Some(Motion { moves: vec![STAY], turns: vec![(1.25, 90.0), (2.5, 0.0), (3.0, 0.0)] }),
+            _ => None,
+        }
+    }
+
+    /// Animation files: one for each line of the list.
+    #[must_use]
+    pub const fn steps(self) -> usize {
+        match self {
+            Self::B | Self::Md | Self::Rd | Self::O | Self::Ofa | Self::Pa | Self::Km => 1,
+            Self::S | Self::So => 2,
+            Self::Aa => alternate::SLOTS.len(),
+            Self::Fu | Self::Fuo => 3,
+            Self::Ch => 4,
+            Self::AnimVar => 0,
+        }
+    }
+
+    #[must_use]
+    pub const fn test(self) -> Test {
+        match self {
+            Self::Ofa => Test::Look,
+            Self::Fu | Self::Fuo => Test::Furniture,
+            Self::Ch => Test::Chair,
+            Self::Pa | Self::Km => Test::Paired,
+            Self::AnimVar => Test::Variable,
+            Self::Aa => Test::Alternate,
+            _ => Test::Event,
+        }
+    }
+
+    /// The last line has `-T<done>/<time>`. A chair takes no options but `-o`, and FNIS writes no triggers
+    /// for an offset arm (`triggers` is `null` in its `mt_behavior_TEMPLATE.txt`).
+    #[must_use]
+    pub const fn has_done_trigger(self) -> bool {
+        !matches!(self, Self::Ofa | Self::Ch | Self::AnimVar | Self::Aa)
+    }
+
+    #[must_use]
+    pub const fn is_paired(self) -> bool {
+        matches!(self, Self::Pa | Self::Km)
+    }
+
+    /// What it looks like, for the actor.
+    #[must_use]
+    pub const fn motion(self) -> &'static str {
+        match self {
+            Self::B => "right arm up",
+            Self::Md => "right arm up, moves forward and back",
+            Self::Rd => "right arm up, turns by 90 degrees and back",
+            Self::S | Self::So => "right arm forward, then up",
+            Self::O => "right arm forward, with a dagger",
+            Self::Ofa => "right arm forward (offset arm)",
+            Self::Fu | Self::Fuo => "sits down on the chair, both arms up, gets up",
+            Self::Ch => "sitting on the chair, eats bread with the right hand",
+            Self::Pa => "both turn once around themselves with raised arms, as in a dance",
+            Self::Km => "the human strikes forward, the other falls over and stays down",
+            Self::AnimVar => "nothing: the variable is read",
+            Self::Aa => "stands as usual, then with both arms out to the sides, then with both arms up",
+        }
+    }
+}
+
+const R_ARM: (&str, &str) = ("NPC R UpperArm [RUar]", "NPC R Forearm [RLar]");
+const L_ARM: (&str, &str) = ("NPC L UpperArm [LUar]", "NPC L Forearm [LLar]");
+
+const fn aim(arm: (&'static str, &'static str), direction: [f32; 3]) -> Aim {
+    Aim { bone: arm.0, toward: arm.1, direction }
+}
+
+const RIGHT_UP: Aim = aim(R_ARM, [0.25, 0.0, 1.0]);
+const RIGHT_FORWARD: Aim = aim(R_ARM, [0.2, 1.0, 0.0]);
+const LEFT_FORWARD: Aim = aim(L_ARM, [-0.2, 1.0, 0.0]);
+const LEFT_UP: Aim = aim(L_ARM, [-0.25, 0.0, 1.0]);
+const RIGHT_SIDE: Aim = aim(R_ARM, [1.0, 0.0, 0.0]);
+const LEFT_SIDE: Aim = aim(L_ARM, [-1.0, 0.0, 0.0]);
+/// The bones of a step of an FNIS kind, for the skeletons with the arms of humans.
+#[must_use]
+pub const fn arms(kind: Kind, step: usize) -> &'static [Aim] {
+    match (kind, step) {
+        (Kind::S | Kind::So, 0) | (Kind::O | Kind::Ofa, _) => &[RIGHT_FORWARD],
+        _ => &[RIGHT_UP],
+    }
+}
+
+/// The whole body of both actors of `pa`: once around. No other test does it.
+pub const PAIR_TURN: &[(f32, Body)] =
+    &[(0.0, STILL), (0.4, STILL), (2.3, Body { turn: 360.0, ..STILL }), (3.0, Body { turn: 360.0, ..STILL })];
+/// The first actor of `km`, as it strikes, with the time of its arms.
+pub const STRIKE: &[(f32, Body)] = &[(0.0, STILL), (0.5, STILL), (0.9, FORWARD), (1.5, FORWARD), (2.3, STILL)];
+pub const STRIKE_TIMES: [f32; 5] = [0.0, 0.5, 0.9, 1.5, 2.3];
+const STILL: Body = Body { turn: 0.0, lean: 0.0, roll: 0.0, forward: 0.0 };
+const FORWARD: Body = Body { lean: 20.0, forward: 15.0, ..STILL };
+
+/// The arms that strike in `km`: those that the format raises in `b`.
+#[must_use]
+pub const fn strike_arms(format: Format) -> &'static [Aim] {
+    match format {
+        Format::Fnis => &[RIGHT_FORWARD],
+        Format::Nemesis | Format::NemesisExt => &[LEFT_FORWARD],
+        Format::PandoraPatch | Format::PandoraNemesis => &[RIGHT_FORWARD, LEFT_FORWARD],
+    }
+}
+
+/// The second actor of `km`: hit, it falls. On its back; an animal on four legs on its side; and one with legs to all
+/// sides is turned over, as it would stand on them if it lay on its side.
+#[must_use]
+pub fn fall(species: &Species) -> [(f32, Body); 4] {
+    let down = match species.files.name {
+        "bear" | "wolf" | "sabrecat" | "boarriekling" | "scrib" => Body { roll: 85.0, ..STILL },
+        "frostbitespider" | "dwarvenballistacenturion" => Body { roll: 180.0, ..STILL },
+        _ => Body { lean: -85.0, ..STILL },
+    };
+    [(0.0, STILL), (0.9, STILL), (1.6, down), (3.0, down)]
+}
+
+/// The pose of a slot of `AA`, all the time: it is a loop.
+#[must_use]
+pub const fn alternate_pose(slot: usize) -> [(f32, Pose<'static>); 2] {
+    const SIDE: Pose<'_> = Pose { place: None, aims: &[&[RIGHT_SIDE, LEFT_SIDE]] };
+    const UP: Pose<'_> = Pose { place: None, aims: &[&[RIGHT_UP, LEFT_UP]] };
+    let pose = if slot == 0 { SIDE } else { UP };
+    [(0.0, pose), (3.0, pose)]
+}
+
+/// Where the second actor of `pa` and `km` stands: in front of the first, facing it. Creatures need more room.
+#[must_use]
+pub fn second_actor_forward(species: &Species) -> f32 {
+    match species.files.name {
+        "character" => 80.0,
+        "giant" | "dwarvensteamcenturion" | "benthiclurker" => 220.0,
+        _ => 160.0,
+    }
+}
+
+/// The hips on the seat of a chair of the game, whose marker is where the actor stands.
+const ON_SEAT: Option<(&str, [f32; 3])> = Some(("NPC COM [COM ]", [0.0, 0.0, 39.0]));
+/// The thighs forward, the feet on the floor, the hands on the thighs.
+const SITTING: &[Aim] = &[
+    aim(("NPC R Thigh [RThg]", "NPC R Calf [RClf]"), [0.3, 0.95, -0.1]),
+    aim(("NPC L Thigh [LThg]", "NPC L Calf [LClf]"), [-0.3, 0.95, -0.1]),
+    aim(("NPC R Calf [RClf]", "NPC R Foot [Rft ]"), [0.0, -0.1, -1.0]),
+    aim(("NPC L Calf [LClf]", "NPC L Foot [Lft ]"), [0.0, -0.1, -1.0]),
+    aim(R_ARM, [0.15, 0.1, -1.0]),
+    aim(L_ARM, [-0.15, 0.1, -1.0]),
+    aim(R_FOREARM, [-0.1, 0.9, -0.4]),
+    aim(L_FOREARM, [0.1, 0.9, -0.4]),
+];
+const R_FOREARM: (&str, &str) = ("NPC R Forearm [RLar]", "NPC R Hand [RHnd]");
+const L_FOREARM: (&str, &str) = ("NPC L Forearm [LLar]", "NPC L Hand [LHnd]");
+
+const STAND: Pose<'_> = Pose { place: None, aims: &[] };
+const SIT: Pose<'_> = Pose { place: ON_SEAT, aims: &[SITTING] };
+const SIT_ARMS_UP: Pose<'_> = Pose { place: ON_SEAT, aims: &[SITTING, &[RIGHT_UP, LEFT_UP]] };
+const SIT_LEFT_UP: Pose<'_> = Pose { place: ON_SEAT, aims: &[SITTING, &[LEFT_UP]] };
+const SIT_ARMS_SIDE: Pose<'_> = Pose { place: ON_SEAT, aims: &[SITTING, &[RIGHT_SIDE, LEFT_SIDE]] };
+/// The right hand at the mouth.
+const SIT_EAT: Pose<'_> =
+    Pose { place: ON_SEAT, aims: &[SITTING, &[aim(R_ARM, [0.08, 0.97, -0.21]), aim(R_FOREARM, [-0.53, -0.33, 0.78])]] };
+
+/// The poses of a step of `fu`, `fuo` and `ch`, each with its time. A step starts as the one before it ends.
+///
+/// `fu`: sits down, sits (a loop), gets up. `ch`: start, base (a loop), and two variants, from sitting to sitting.
+#[must_use]
+pub const fn seat_poses(kind: Kind, step: usize) -> Option<&'static [(f32, Pose<'static>)]> {
+    Some(match (kind, step) {
+        (Kind::Fu | Kind::Fuo, 0) => &[(0.0, STAND), (1.5, SIT), (3.0, SIT_ARMS_UP)],
+        (Kind::Fu | Kind::Fuo, 1) => &[(0.0, SIT_ARMS_UP), (1.5, SIT), (3.0, SIT_ARMS_UP)],
+        (Kind::Fu | Kind::Fuo, _) => &[(0.0, SIT_ARMS_UP), (1.0, SIT), (2.5, STAND)],
+        (Kind::Ch, 0) => &[(0.0, SIT), (1.0, SIT_EAT), (2.0, SIT_EAT), (3.0, SIT)],
+        (Kind::Ch, 1) => {
+            &[(0.0, SIT), (0.6, SIT_EAT), (1.0, SIT_EAT), (1.5, SIT), (2.1, SIT_EAT), (2.5, SIT_EAT), (3.0, SIT)]
+        }
+        (Kind::Ch, 2) => &[(0.0, SIT), (1.0, SIT_LEFT_UP), (2.0, SIT_LEFT_UP), (3.0, SIT)],
+        (Kind::Ch, _) => &[(0.0, SIT), (1.0, SIT_ARMS_SIDE), (2.0, SIT_ARMS_SIDE), (3.0, SIT)],
+        _ => return None,
+    })
+}

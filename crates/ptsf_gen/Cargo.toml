@@ -1,0 +1,23 @@
+[package]
+name        = "ptsf_gen"
+description = "Generates the mod Patching Tool Test Status: animations, patches of all formats, the plugin"
+
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+behavior_patch = { workspace = true }
+clap           = { workspace = true }
+esp            = { workspace = true }
+rig            = { workspace = true }
+serde          = { workspace = true }
+serde_json     = { workspace = true }
+
+[dev-dependencies]
+hkx     = { workspace = true }
+rig_hkx = { workspace = true }
+
+[lints]
+workspace = true
