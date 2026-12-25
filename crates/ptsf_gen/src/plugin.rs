@@ -777,14 +777,12 @@ fn npc(xml: &mut Xml, actor: &TestActor<'_>) {
         Test::Variable => "variable",
         Test::Alternate => "alternate",
     };
-    // An offset arm is shown by the player; the value of a variable stays the same.
-    let repeats = actor.row.repeats && !matches!(mode, "offset" | "variable");
-    let timeout = match case.kind.test() {
-        // The idle of the game is 9 seconds long: another one may only begin as it starts anew.
-        Test::Alternate => 12.0,
-        _ => crate::spec::DURATION * f32::from(u8::try_from(longest).unwrap_or(1)) + 3.0,
-    };
+    // An offset arm is shown by the player; the value of a variable stays the same; and with idles that come by
+    // themselves, nobody knows when to look.
+    let repeats = actor.row.repeats && !matches!(mode, "offset" | "variable" | "alternate");
+    let timeout = crate::spec::DURATION * f32::from(u8::try_from(longest).unwrap_or(1)) + 3.0;
     let slots = alternate::SLOTS.map(str::to_owned);
+    let restart = Case { kind: Kind::B, ..*case }.start_event();
     let mut properties = vec![
         ("Label", Property::Text(&label)),
         ("Tests", Property::Texts(&tests)),
@@ -836,6 +834,7 @@ fn npc(xml: &mut Xml, actor: &TestActor<'_>) {
             ("AltGroup", Property::Text(alternate::GROUP)),
             ("AltGroupID", Property::Int(alternate::GROUP_ID)),
             ("AltSlots", Property::Texts(&slots)),
+            ("AltRestart", Property::Text(&restart)),
         ]);
     }
     xml.data("VMAD", &vmad("PTSF_TestActor", &properties));

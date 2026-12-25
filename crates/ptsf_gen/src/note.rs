@@ -90,7 +90,9 @@ fn of_kind(case: &Case) -> Vec<&'static str> {
         Kind::FlyerB | Kind::FlyerS => vec![
             "MD and RD are found by the NAME OF THE CLIP, FNISFlyer_file. If the arm moves but the actor stays, the patcher wrote another name, and FNIS Flyer cannot fly.",
         ],
-        Kind::Aa => vec!["The slots are played if the variable FNISaa_mtidle has their number."],
+        Kind::Aa => vec![
+            "Each time you activate it, the next idle: two slots, then that of the game. They are played if the variable FNISaa_mtidle has their number.",
+        ],
     }
 }
 

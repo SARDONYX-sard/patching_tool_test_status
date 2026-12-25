@@ -34,8 +34,8 @@ String Property Mode = "event" Auto
 {"event": wait for the done event. "look": only send the start event, a person tells. "variable": read the
 variable of the graph. "paired": play PairIdle with Partner as the target. "offset": an offset arm on the
 player, who walks. "furniture": sits on Seat, plays the start event, then StopEvent gets it up. "chair": sits
-on Seat, and the start event is sent; a person tells. "alternate": the animations of a group are replaced by those
-of each slot in turn, by the functions of FNIS; a person tells}
+on Seat, and the start event is sent; a person tells. "alternate": each time, the animations of a group are replaced
+by those of the next slot, by the functions of FNIS; a person tells}
 Bool Property Repeats = False Auto
 {Plays again and again?}
 Int Property DefaultTests = 1 Auto
@@ -65,6 +65,8 @@ Int Property AltGroupID Auto
 {For "alternate": the number of the group}
 String[] Property AltSlots Auto
 {For "alternate": what each slot looks like}
+String Property AltRestart = "" Auto
+{For "alternate": the start event of an animation that leaves the idle for a moment}
 
 Bool Property HasHome = False Auto
 {Goes back to HomeX, HomeY before a test, if it was moved: by its own motion or by others. Not one with a seat}
@@ -97,6 +99,7 @@ Event OnLoad()
 	seatStep = 0
 	gotUp = False
 	byEvent = False
+	altSlot = 0 ; a new graph has the variables of the game
 	If Repeats && !stopped
 		RegisterForSingleUpdate(3.0) ; the graph needs a moment
 	EndIf
@@ -108,9 +111,6 @@ Event OnActivate(ObjectReference akActionRef)
 	EndIf
 	If Repeats
 		String now = ""
-		If Mode == "alternate"
-			now = " (now: " + AltLook() + ")"
-		EndIf
 		If stopped
 			now = " (stopped)"
 		EndIf
@@ -250,7 +250,7 @@ Function StartTest(Int index)
 		EndIf
 	ElseIf Mode == "alternate"
 		NextAlternate()
-		RegisterForSingleUpdate(Timeout)
+		RestartIdle()
 	ElseIf Mode == "offset"
 		ToggleOffset(startEvent)
 	ElseIf Mode == "furniture" || Mode == "chair"
@@ -375,6 +375,7 @@ Function NextAlternate()
 	EndIf
 	If altSlot == 0
 		SetAnimationVariableInt(variable, 0)
+		Finish("look: " + AltLook())
 		Return
 	EndIf
 
@@ -391,10 +392,21 @@ Function NextAlternate()
 	Int wanted = base + altSlot - 1
 	Int value = GetAnimationVariableInt(variable)
 	If value == wanted
-		Finish("the variable is OK, look: " + Expected[current])
+		Finish("the variable is OK, look: " + AltLook())
 	Else
 		Finish("NG (" + variable + " = " + value + ", not " + wanted + ")")
 	EndIf
+EndFunction
+
+; A replaced animation is only chosen as the idle starts anew. That may take long: idles of other mods last 25 seconds,
+; and those with `replaceOnLoop: false` go on forever. So leave the idle for a moment, and come back.
+Function RestartIdle()
+	If AltRestart == ""
+		Return
+	EndIf
+	Debug.SendAnimationEvent(Self, AltRestart)
+	Utility.Wait(1.0)
+	Debug.SendAnimationEvent(Self, "IdleForceDefaultState")
 EndFunction
 
 ; What an actor with alternate animations looks like now.
