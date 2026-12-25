@@ -81,6 +81,15 @@ that reads them can read, and what stops one of them is an option of its own in 
 | FNIS RD in degrees (`RD 1.25 90`) | Nemesis (ERR 1088) |
 | Creature pa and km | FNIS |
 
+What Nemesis (v0.84-beta) does not do, so that these tests are NG with it:
+
+- FNIS `pa`: it writes no animation set for it, only for `km`.
+- The `MD` and `RD` lines of FNIS lists: it writes the motion for clips named `Nemesis_Basic_Animation_<n>`, but takes the
+  `FNIS_<namespace>_Behavior.hkx` of the mod as it is, where the clips have the names of FNIS.
+- `$eventID[...]$` of a patch in `0_master/#0725` or `#0789`, the wildcards of the pairs of the game. As it has templates
+  for them, it leaves the text, which becomes the event 0, `FootLeft`. So `nemesis_mod` does not patch these two: each pair
+  has the wildcard in a state machine of its own.
+
 What Pandora (preview-dd1fc50) does not do, so that these tests are NG with it:
 
 - It does not read the `MD` and `RD` lines of FNIS lists: the actor plays, but does not move or turn.

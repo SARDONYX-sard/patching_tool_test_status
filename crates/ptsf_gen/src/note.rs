@@ -41,6 +41,9 @@ fn syntax(case: &Case) -> String {
     format!("{engine}/mod/{code}\nstate in {machine}, wildcard on {event}\nclip sends {}", case.done_event())
 }
 
+/// If the mod of a list has its `FNIS_<namespace>_Behavior.hkx`, as all mods for FNIS do, Nemesis takes it as it is.
+const NOT_NEMESIS: &str = "NG with Nemesis: it writes the motion for a clip Nemesis_Basic_Animation_1, _2, ..., but the behavior of the FNIS mod has the name above. The actor stays.";
+
 /// Only its flag `-md` is known to Pandora, not these lines.
 const NOT_PANDORA: &str = "Pandora does not read the MD and RD lines of FNIS lists: the actor stays.";
 
@@ -62,12 +65,14 @@ fn of_kind(case: &Case) -> Vec<&'static str> {
         Kind::Md => {
             vec![
                 "MD is in animationdatasinglefile, found by the NAME OF THE CLIP: namespace_file, not the event.",
+                NOT_NEMESIS,
                 NOT_PANDORA,
             ]
         }
         Kind::Rd => {
             vec![
                 "RD is in the same data as MD. Without bAnimationDriven in the state, the actor does not turn.",
+                NOT_NEMESIS,
                 NOT_PANDORA,
             ]
         }
@@ -116,6 +121,9 @@ fn of_format(case: &Case) -> Vec<&'static str> {
     match case.format {
         Format::Fnis if case.is_creature_pair() => vec!["Lines of creatures for pa and km: only d-merge reads them."],
         Format::Fnis if case.kind.is_flyer() || matches!(case.kind.test(), Test::Variable | Test::Alternate) => vec![],
+        Format::Fnis if case.kind == Kind::Pa => {
+            vec!["NG with Nemesis: it adds the animations of km to an animation set, but not those of pa."]
+        }
         Format::Fnis if has_way_back => vec![FNIS_WAY_BACK],
         Format::PandoraNemesis if case.kind.is_paired() => {
             vec!["Nemesis stops at it (ERR 2004), as its animation data is in the syntax of Pandora.", LAST_SETS_ONLY]

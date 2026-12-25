@@ -36,7 +36,7 @@ const PATCHERS: [(&str, &str, &str); 4] = [
     (
         "nemesis",
         "Nemesis (v0.84-beta)",
-        "Reads Nemesis patches and FNIS lists of humans. Stops at the Pandora syntax (ERR 2004) and at RD lines with degrees (ERR 1088).",
+        "Reads Nemesis patches and FNIS lists of humans. Of these, pa, MD and RD are NG: it adds no animation set for pa, and the motion of MD and RD does not reach the clips. Stops at the Pandora syntax (ERR 2004) and at RD lines with degrees (ERR 1088).",
     ),
     (
         "pandora",
