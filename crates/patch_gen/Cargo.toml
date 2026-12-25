@@ -8,7 +8,7 @@ rust-version.workspace = true
 version.workspace      = true
 
 [features]
-# The command `dist`: makes the mod Patching Tool Test Status. Needs the Creation Kit.
+# The command `dist`: makes the mod Patching Tool Test Status. Needs the game.
 dist = ["dep:ptsf_gen"]
 
 [dependencies]

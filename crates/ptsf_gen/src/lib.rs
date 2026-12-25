@@ -75,7 +75,7 @@ fn part_of(case: &Case) -> &'static str {
 /// Where the files of the game are, and where the mod goes.
 #[derive(Debug, clap::Args)]
 pub struct Options {
-    /// The game, with the Papyrus compiler of the Creation Kit [default: as the registry of Windows has it]
+    /// The game [default: as the registry of Windows has it]
     #[arg(short, long, value_name = "DIR")]
     skyrim: Option<PathBuf>,
 

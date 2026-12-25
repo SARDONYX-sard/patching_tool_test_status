@@ -22,6 +22,10 @@ hkxcmd_ids = { git = "https://github.com/SARDONYX-sard/serde-hkx-enhanced", tag 
 rig        = { git = "https://github.com/SARDONYX-sard/serde-hkx-enhanced", tag = "0.4.0" }
 rig_hkx    = { git = "https://github.com/SARDONYX-sard/serde-hkx-enhanced", tag = "0.4.0" }
 
+papyrus_compiler   = { git = "https://github.com/SARDONYX-sard/papyrus_analyzer", tag = "0.7.0", default-features = false }
+papyrus_decompiler = { git = "https://github.com/SARDONYX-sard/papyrus_analyzer", tag = "0.7.0" }
+papyrus_pex        = { git = "https://github.com/SARDONYX-sard/papyrus_analyzer", tag = "0.7.0" }
+
 # Debug information was most of `target/debug` (`.pdb` and `.rlib`), and old builds of it are never removed.
 [profile.dev]
 # Backtraces still have the file and the line. For the values of variables in a debugger, set it to `true`.

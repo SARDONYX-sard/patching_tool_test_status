@@ -331,7 +331,7 @@ Function UpdateSeat()
 		Else
 			seatSeconds += 1
 			If seatSeconds == 5 && GetSitState() == 0
-				Seat.Activate(Self) ; the package did nothing
+				Seat.Activate(Self, False) ; the package did nothing
 			ElseIf seatSeconds == 10 && GetSitState() == 0 && Mode == "furniture"
 				; This did nothing too. The events still show what the patcher made.
 				byEvent = True
@@ -438,9 +438,9 @@ Function Finish(String result)
 	If !Repeats && !quiet
 		Debug.Notification(text)
 	EndIf
-	Debug.Trace("[PTSF] " + text)
+	Debug.Trace("[PTSF] " + text, 0)
 	Debug.OpenUserLog("PTSF")
-	Debug.TraceUser("PTSF", text)
+	Debug.TraceUser("PTSF", text, 0)
 EndFunction
 
 ; The result of a test, "" if it was not played yet.
@@ -543,7 +543,7 @@ Function Renew(Actor target) Global
 	If target.IsDead()
 		target.Resurrect()
 	EndIf
-	target.Disable()
+	target.Disable(False)
 	target.MoveToMyEditorLocation()
-	target.Enable()
+	target.Enable(False)
 EndFunction

@@ -1,40 +1,48 @@
-//! The scripts: their sources from `scripts/source`, compiled by the Papyrus compiler of the game.
+//! The scripts: their sources from `scripts/source`, compiled by `papyrus_compiler`. The Creation Kit is not needed.
 //!
 //! ```text
-//! <skyrim>/Papyrus Compiler/PapyrusCompiler.exe   (comes with the Creation Kit)
-//! <skyrim>/Data/Scripts/Source                     sources of the game, to import
-//! scripts/stubs                                    scripts of other mods that ours call: only to compile
+//! <skyrim>/Data/Skyrim - Misc.bsa   scripts of the game, compiled
+//!   -> <build>/game_scripts/*.psc   decompiled, to import
+//! scripts/stubs                     scripts of other mods that ours call: only to compile
+//! scripts/source/*.psc              -> <build>/pex/*.pex
 //! ```
-use std::path::{Path, PathBuf};
+//!
+//! A compiled script does not have the default values of parameters. So ours give all arguments to the functions of
+//! the game.
+use std::path::Path;
 
 use behavior_patch::Files;
+use bsa::Archive;
+use papyrus_pex::PexFile;
+
+const ARCHIVE: &str = "Skyrim - Misc.bsa";
 
 /// The sources, in the mod as `Source/Scripts/*.psc`, compiled as `Scripts/*.pex`.
 ///
 /// # Errors
-/// The compiler is not there, or a script does not compile.
+/// The scripts of the game cannot be read, or a script does not compile.
 pub fn add(sources: &Path, stubs: &Path, skyrim: &Path, build: &Path, files: &mut Files) -> Result<(), String> {
     let error = |path: &Path, error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
-    let compiler = skyrim.join("Papyrus Compiler").join("PapyrusCompiler.exe");
-    if !compiler.is_file() {
-        return Err(format!("no Papyrus compiler at {}: give the game folder with --skyrim", compiler.display()));
-    }
-    let imports = skyrim.join("Data").join("Scripts").join("Source");
-    let out = build.join("pex");
-    std::fs::create_dir_all(&out).map_err(|e| error(&out, &e))?;
+    let game_scripts = build.join("game_scripts");
+    decompile_game_scripts(&skyrim.join("Data").join(ARCHIVE), &game_scripts)?;
 
-    let windows = |path: &Path| -> PathBuf { std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()) };
-    let output = std::process::Command::new(&compiler)
-        .arg(windows(sources))
-        .arg("-all")
-        .arg(format!("-f={}", imports.join("TESV_Papyrus_Flags.flg").display()))
-        .arg(format!("-i={};{};{}", windows(sources).display(), windows(stubs).display(), imports.display()))
-        .arg(format!("-o={}", windows(&out).display()))
-        .output()
-        .map_err(|e| error(&compiler, &e))?;
-    let log = String::from_utf8_lossy(&output.stdout);
-    if !output.status.success() || log.contains("failed") && !log.contains("0 failed") {
-        return Err(format!("the scripts do not compile:\n{log}{}", String::from_utf8_lossy(&output.stderr)));
+    let out = build.join("pex");
+    let imports = [sources, stubs, &game_scripts].map(|path| path.display().to_string()).join(";");
+    let arguments = [
+        sources.display().to_string(),
+        "-all".to_owned(),
+        "-quiet".to_owned(),
+        format!("-import={imports}"),
+        format!("-output={}", out.display()),
+        // Else the names of the user and of the computer are in the files.
+        "-user=".to_owned(),
+        "-computer=".to_owned(),
+        // The same sources make the same files.
+        "-time=0".to_owned(),
+        "-sourcetime=0".to_owned(),
+    ];
+    if papyrus_compiler::cli::run(&arguments) != 0 {
+        return Err("the scripts do not compile: see above".to_owned());
     }
 
     for entry in std::fs::read_dir(sources).map_err(|e| error(sources, &e))? {
@@ -48,6 +56,23 @@ pub fn add(sources: &Path, stubs: &Path, skyrim: &Path, build: &Path, files: &mu
         let pex_path = out.join(format!("{stem}.pex"));
         let pex = std::fs::read(&pex_path).map_err(|e| error(&pex_path, &e))?;
         files.insert(format!("Scripts/{stem}.pex"), pex);
+    }
+    Ok(())
+}
+
+/// All scripts of the game as sources in `out`: the compiler reads those that ours use.
+fn decompile_game_scripts(archive: &Path, out: &Path) -> Result<(), String> {
+    let archive = Archive::open(archive).map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(out).map_err(|error| format!("{}: {error}", out.display()))?;
+    for (name, _) in archive.files() {
+        let Some((_, stem)) = name.strip_suffix(".pex").and_then(|name| name.rsplit_once(['/', '\\'])) else {
+            continue;
+        };
+        let bytes = archive.read(name).map_err(|error| error.to_string())?.unwrap_or_default();
+        let pex = PexFile::from_bytes(&bytes).map_err(|error| format!("{name}: {error}"))?;
+        let path = out.join(format!("{stem}.psc"));
+        std::fs::write(&path, papyrus_decompiler::decompile(&pex))
+            .map_err(|error| format!("{}: {error}", path.display()))?;
     }
     Ok(())
 }

@@ -72,7 +72,7 @@ Function PlayRow()
 EndFunction
 
 Function Ask()
-	Int button = Menu.Show()
+	Int button = Menu.Show(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 	Int first = 0 ; the button of the results
 	If Choices > 0
 		first = Choices + 1

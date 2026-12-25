@@ -8,10 +8,14 @@ rust-version.workspace = true
 version.workspace      = true
 
 [dependencies]
-behavior_patch = { workspace = true }
-clap           = { workspace = true }
-esp            = { workspace = true }
-rig            = { workspace = true }
+behavior_patch     = { workspace = true }
+bsa                = { workspace = true }
+clap               = { workspace = true }
+esp                = { workspace = true }
+papyrus_compiler   = { workspace = true }
+papyrus_decompiler = { workspace = true }
+papyrus_pex        = { workspace = true }
+rig                = { workspace = true }
 
 [dev-dependencies]
 hkx     = { workspace = true }

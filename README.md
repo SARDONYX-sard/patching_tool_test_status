@@ -57,7 +57,7 @@ installed game is found by itself; else give its folder with `--skyrim`.
 
 ## The test mod
 
-Needs Windows, Skyrim SE with the Creation Kit (for its Papyrus compiler; unpack `Data/Scripts.zip`):
+Needs Windows and Skyrim SE. Not the Creation Kit: the scripts are compiled by [papyrus_compiler](https://github.com/SARDONYX-sard/papyrus_analyzer).
 
 ```sh
 cargo dist   # writes dist/, an fomod: zip it, and install it with a mod manager. `cargo dist --help` has options
