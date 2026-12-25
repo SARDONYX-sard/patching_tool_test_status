@@ -78,6 +78,15 @@ impl Syntax {
         }
     }
 
+    /// Whether the event of a pair is in its own state machine, and not in the wildcards of the game (`#0725`, `#0789`).
+    ///
+    /// Nemesis has templates for these two (FNIS `pa` and `km`). In an object of a template it writes the numbers of
+    /// `$eventID[...]$` only between its own markers: that of a mod stays as text, and the number becomes 0. That is
+    /// `FootLeft`: each step of a human would start the pair.
+    fn pair_has_own_wildcard(self, actor: &ActorFiles) -> bool {
+        matches!(self, Self::Nemesis) && actor.is_character()
+    }
+
     const fn can_patch_characters(self, actor: &ActorFiles) -> bool {
         matches!(self, Self::Ext) || actor.nemesis_knows_characters
     }
@@ -295,6 +304,7 @@ fn edits_of(
     additions: &OfActor<'_>,
     names: &mut Names<'_>,
     first_state: &mut i32,
+    syntax: Syntax,
 ) -> Result<Edits, String> {
     let mut edits = Edits::default();
     let effect = names.next();
@@ -313,16 +323,18 @@ fn edits_of(
         for &role in roles(actor, pair) {
             let state_id = new_state_id()?;
             let event = pair.event_of(role);
-            let state = pair_state(&mut edits, actor, pair, role, state_id, names);
-            let transition = Transition {
+            let transition = |to_state_id| Transition {
                 event: event_id(&event),
-                to_state_id: state_id,
+                to_state_id,
                 // Those of the game: a blend for the human, none for creatures.
                 effect: if actor.is_character() { "#0111" } else { "null" }.to_owned(),
                 global: true,
                 to_nested_state_id: None,
             };
-            edits.add_state(machine, state, Some(transition));
+            let own_wildcard = syntax.pair_has_own_wildcard(actor);
+            let inner = own_wildcard.then(|| transition(0));
+            let state = pair_state(&mut edits, actor, pair, role, state_id, inner, names);
+            edits.add_state(machine, state, (!own_wildcard).then(|| transition(state_id)));
             edits.events.push(event);
         }
         edits.add_events(templates, pair.sends.iter().map(|sent| sent.event.as_str()));
@@ -416,16 +428,20 @@ fn pair_ends(actor: &ActorFiles, kind: PairKind, role: PairRole) -> &'static [&'
 ///
 /// human      state (kill move, second: PairedKillTarget)
 ///            kill move: -> modifier generator, that sets Is3rdPKillOnly
-///            -> state machine, active: bIsSynced -> state
+///            -> state machine, active: bIsSynced, `wildcard` -> state
 ///            -> state machine, active: DisablePitch -> state (no head tracking)
 ///            -> synchronized clip -> clip, triggers
 /// ```
+///
+/// `wildcard`: the transition to the state 0 of the outer state machine. It is global, so the graph goes there from
+/// anywhere, as with `PairedDragonMountBehavior` of the game.
 fn pair_state(
     edits: &mut Edits,
     actor: &ActorFiles,
     pair: &Pair,
     role: PairRole,
     state_id: i32,
+    wildcard: Option<Transition>,
     names: &mut Names<'_>,
 ) -> String {
     let event = pair.event_of(role);
@@ -456,13 +472,18 @@ fn pair_state(
         let on_exit = [(event_id("HeadTrackingOn"), "null"), (event_id("AnimObjectUnequip"), "null")];
         add(&exit, hkb::event_properties(&exit, &on_exit));
         let mut events = StateEvents { enter: Some(&enter), exit: Some(&exit), transitions: None };
-        for variable in ["DisablePitch", "bIsSynced"] {
+        let wildcards = wildcard.map(|transition| {
+            let name = names.next();
+            add(&name, hkb::transition_array(&name, &[transition]));
+            name
+        });
+        for (variable, wildcards) in [("DisablePitch", None), ("bIsSynced", wildcards.as_deref())] {
             let [state, machine, bindings] = [names.next(), names.next(), names.next()];
             let of = format!("{event}_{variable}");
             add(&state, hkb::state_info_with(&state, &format!("{of}_State"), 0, &generator, &events));
             add(&bindings, hkb::variable_bindings(&bindings, &[("isActive", &variable_id(variable))]));
             let states = [state];
-            add(&machine, hkb::state_machine(&machine, &of, 0, &states, None, Some(&bindings)));
+            add(&machine, hkb::state_machine(&machine, &of, 0, &states, wildcards, Some(&bindings)));
             generator = machine;
             events = StateEvents::default();
         }
@@ -502,7 +523,7 @@ pub fn nemesis_mod(info: &ModInfo<'_>, additions: &[Addition], game: &Game, synt
     let mut first_state = info.first_state_id;
     for (actor, additions) in by_actor(additions) {
         let templates = game.templates(actor)?;
-        let edits = edits_of(actor, templates, &additions, &mut names, &mut first_state)?;
+        let edits = edits_of(actor, templates, &additions, &mut names, &mut first_state, syntax)?;
         let master = format!("{root}/{}", syntax.folder_of(actor, actor.master));
         let object = |name: &str| {
             let text = templates.master.object(name).ok_or_else(|| format!("{}: no object {name}", actor.master))?;
@@ -656,7 +677,7 @@ pub fn pandora_mod(info: &ModInfo<'_>, additions: &[Addition], game: &Game) -> R
     let mut first_state = info.first_state_id;
     for (actor, additions) in by_actor(additions) {
         let templates = game.templates(actor)?;
-        let edits = edits_of(actor, templates, &additions, &mut names, &mut first_state)?;
+        let edits = edits_of(actor, templates, &additions, &mut names, &mut first_state, Syntax::Pandora)?;
 
         let mut patch = String::from("<patch>\n");
         let mut append = |path: String, body: String| {
@@ -729,6 +750,41 @@ mod tests {
     fn a_motion_as_lines() {
         let motion = Motion { moves: vec![(1.25, [0.0, 60.0, 0.0]), (3.0, [0.0; 3])], turns: vec![(3.0, 0.0)] };
         assert_eq!(motion_lines(&motion), "2\n1.25 0 60 0\n3 0 0 0\n1\n3 0 0 0 1\n");
+    }
+
+    /// Nemesis would leave `$eventID[...]$` as text in the wildcards of the game: see
+    /// [`Syntax::pair_has_own_wildcard`].
+    #[test]
+    fn the_event_of_a_pair_is_in_an_own_state_machine_for_nemesis() {
+        let pair = Pair {
+            second: &CHARACTER,
+            kind: PairKind::Paired,
+            event: "MyHug".to_owned(),
+            animation: r"Animations\MyMod\hug.hkx".to_owned(),
+            duration: 2.0,
+            sends: Vec::new(),
+        };
+        let transition = Transition {
+            event: event_id("pa_MyHug"),
+            to_state_id: 0,
+            effect: "#0111".to_owned(),
+            global: true,
+            to_nested_state_id: None,
+        };
+        let xml = |wildcard| {
+            let mut edits = Edits::default();
+            let mut names = Names { code: "mymod", next: 0 };
+            pair_state(&mut edits, &CHARACTER, &pair, PairRole::First, 7, wildcard, &mut names);
+            edits.objects.into_iter().map(|(_, xml)| xml).collect::<String>()
+        };
+        let own = xml(Some(transition));
+        assert_eq!(own.matches("$eventID[pa_MyHug]$").count(), 1);
+        assert_eq!(own.matches("<hkparam name=\"wildcardTransitions\">#mymod$").count(), 1);
+        assert!(!xml(None).contains("pa_MyHug]$"));
+
+        assert!(Syntax::Nemesis.pair_has_own_wildcard(&CHARACTER));
+        assert!(!Syntax::Nemesis.pair_has_own_wildcard(&crate::actors::DRAUGR));
+        assert!(!Syntax::Ext.pair_has_own_wildcard(&CHARACTER));
     }
 
     #[test]
