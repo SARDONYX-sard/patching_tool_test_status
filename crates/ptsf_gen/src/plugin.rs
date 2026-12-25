@@ -800,8 +800,9 @@ fn npc(xml: &mut Xml, actor: &TestActor<'_>) {
     if !triggers.is_empty() {
         properties.push(("Triggers", Property::Texts(&triggers)));
     }
-    if case.format == Format::Fnis && case.kind == Kind::B && case.species.files.is_character() {
-        properties.push(("ChecksFlyer", Property::Bool(true)));
+    let hacked = case.hacked_event();
+    if let Some(event) = &hacked {
+        properties.push(("HackedEvent", Property::Text(event)));
     }
     if actor.seat.is_none() {
         let [x, y, _] = actor.position;

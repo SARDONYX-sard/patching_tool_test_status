@@ -14,6 +14,8 @@
 //!                                                                     looked at only
 //! pa, km   1 (2 actors)  -                0_master (creatures: theirs) an Idle with a second actor as target
 //! AnimVar  0      -                       0_master (a variable)       its value read by the script
+//! flyer_b, 1, 2   yes (as b, s)           the event of `b`        event: those of FNIS Flyer, in its namespace
+//! flyer_s
 //! AA       2      -                       animations for OAR, or      the variable of the group set by the script: the
 //!                                         clips; variables            idle of the game, each slot, and again
 //! ```
@@ -46,6 +48,10 @@ pub enum Kind {
     AnimVar,
     /// Alternate animations (`AAprefix`, `AAset`): others in the place of the standing idle.
     Aa,
+    /// `b` with the namespace and the event of the `b` of FNIS Flyer: see [`flyer`].
+    FlyerB,
+    /// `s` with the namespace and events of the sequence of FNIS Flyer: see [`flyer`].
+    FlyerS,
 }
 
 /// How the script tells that a case worked.
@@ -77,6 +83,18 @@ pub const TRIGGER_SOUND: (&str, f32) = ("SoundPlay.NPCHumanBlacksmithHammer", 1.
 /// The variable of `AnimVar`, and its value.
 pub const ANIM_VAR: (&str, i32) = ("PTSF_FnisVar", 7);
 
+/// The namespace and events of the mod FNIS Flyer, as its list has them. Nothing else of that mod is used.
+///
+/// A patcher must treat the namespace in a way of its own (the "event hack"): the event of a `b` goes into the master
+/// with the namespace in front, though the list, the behavior and the scripts of the mod have it without.
+pub mod flyer {
+    pub const NAMESPACE: &str = "FNISFlyer";
+    /// Its only `b`.
+    pub const BASIC: &str = "FNISfl_Exit2";
+    /// The first and the last of its only `s`. The patcher leaves them as they are.
+    pub const SEQUENCE: [&str; 2] = ["FNISfl_Start", "FNISfl_Exit"];
+}
+
 /// The alternate animations of `AA`: slots of the group `_mtidle`, the idle of standing humans.
 pub mod alternate {
     /// Three letters, in front of the file names.
@@ -91,7 +109,7 @@ pub mod alternate {
 }
 
 impl Kind {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::B,
         Self::Md,
         Self::Rd,
@@ -107,6 +125,8 @@ impl Kind {
         Self::Km,
         Self::AnimVar,
         Self::Aa,
+        Self::FlyerB,
+        Self::FlyerS,
     ];
 
     /// As in the list: `b`, `so`, `AnimVar`. `md` and `rd` are lines after a `b`: see [`Self::motion_data`].
@@ -128,6 +148,8 @@ impl Kind {
             Self::Km => "km",
             Self::AnimVar => "AnimVar",
             Self::Aa => "AA",
+            Self::FlyerB => "flyer_b",
+            Self::FlyerS => "flyer_s",
         }
     }
 
@@ -135,8 +157,8 @@ impl Kind {
     #[must_use]
     pub const fn list_kind(self) -> Option<ListKind> {
         Some(match self {
-            Self::B | Self::Md | Self::Rd | Self::T => ListKind::Basic,
-            Self::S => ListKind::Sequence,
+            Self::B | Self::Md | Self::Rd | Self::T | Self::FlyerB => ListKind::Basic,
+            Self::S | Self::FlyerS => ListKind::Sequence,
             Self::So => ListKind::SequenceObject,
             Self::O => ListKind::Object,
             Self::Ofa => ListKind::OffsetArm,
@@ -178,8 +200,8 @@ impl Kind {
     #[must_use]
     pub const fn steps(self) -> usize {
         match self {
-            Self::B | Self::Md | Self::Rd | Self::O | Self::T | Self::Ofa | Self::Pa | Self::Km => 1,
-            Self::S | Self::So => 2,
+            Self::B | Self::Md | Self::Rd | Self::O | Self::T | Self::Ofa | Self::Pa | Self::Km | Self::FlyerB => 1,
+            Self::S | Self::So | Self::FlyerS => 2,
             Self::Aa => alternate::SLOTS.len(),
             Self::Fu | Self::Fuo => 3,
             Self::Ch => 4,
@@ -207,6 +229,12 @@ impl Kind {
         !matches!(self, Self::Ofa | Self::Ch | Self::AnimVar | Self::Aa)
     }
 
+    /// Has it the namespace of FNIS Flyer?
+    #[must_use]
+    pub const fn is_flyer(self) -> bool {
+        matches!(self, Self::FlyerB | Self::FlyerS)
+    }
+
     #[must_use]
     pub const fn is_paired(self) -> bool {
         matches!(self, Self::Pa | Self::Km)
@@ -216,10 +244,10 @@ impl Kind {
     #[must_use]
     pub const fn motion(self) -> &'static str {
         match self {
-            Self::B => "right arm up",
+            Self::B | Self::FlyerB => "right arm up",
             Self::Md => "right arm up, moves forward and back",
             Self::Rd => "right arm up, turns by 90 degrees and back",
-            Self::S | Self::So => "right arm forward, then up",
+            Self::S | Self::So | Self::FlyerS => "right arm forward, then up",
             Self::O => "right arm forward, with a dagger",
             Self::T => "right arm up, with the sound of a hammer",
             Self::Ofa => "right arm forward (offset arm)",
@@ -250,7 +278,7 @@ const LEFT_SIDE: Aim = aim(L_ARM, [-1.0, 0.0, 0.0]);
 #[must_use]
 pub const fn arms(kind: Kind, step: usize) -> &'static [Aim] {
     match (kind, step) {
-        (Kind::S | Kind::So, 0) | (Kind::O | Kind::Ofa, _) => &[RIGHT_FORWARD],
+        (Kind::S | Kind::So | Kind::FlyerS, 0) | (Kind::O | Kind::Ofa, _) => &[RIGHT_FORWARD],
         _ => &[RIGHT_UP],
     }
 }

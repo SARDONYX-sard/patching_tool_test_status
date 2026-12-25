@@ -79,6 +79,14 @@ fn of_kind(case: &Case) -> Vec<&'static str> {
             "Both actors need the file in an animation set (animationsetdatasinglefile): else they only stand or fall.",
         ],
         Kind::AnimVar => vec!["A variable of 0_master. Scripts read it with GetAnimationVariableInt."],
+        Kind::FlyerB => vec![
+            "The namespace and the event of FNIS Flyer. As its scripts do, this sends the event without FNISFlyer_.",
+            "Event hack: the master must have it as FNISFlyer_FNISfl_Exit2, or that mod does not work.",
+        ],
+        Kind::FlyerS => vec![
+            "The namespace and events of the sequence of FNIS Flyer.",
+            "Event hack: not for a sequence, only for the b of this namespace.",
+        ],
         Kind::Aa => vec!["The slots are played if the variable FNISaa_mtidle has their number."],
     }
 }
@@ -89,7 +97,7 @@ fn of_format(case: &Case) -> Vec<&'static str> {
     let has_way_back = case.species.files.return_state.is_some() && !case.kind.is_paired();
     match case.format {
         Format::Fnis if case.is_creature_pair() => vec!["Lines of creatures for pa and km: only d-merge reads them."],
-        Format::Fnis if matches!(case.kind.test(), Test::Variable | Test::Alternate) => vec![],
+        Format::Fnis if case.kind.is_flyer() || matches!(case.kind.test(), Test::Variable | Test::Alternate) => vec![],
         Format::Fnis => {
             vec!["Event hack: not used. The event is that of the list; only the namespace FNISFlyer gets it."]
         }

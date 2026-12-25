@@ -30,8 +30,8 @@ String[] Property Notes Auto
 {For people: the syntax of the patch, and what to look out for}
 String[] Property Triggers Auto
 {Events that the clip sends before the done event, in this order. All must come for the test to be OK}
-Bool Property ChecksFlyer = False Auto
-{Tells in its notes if the events of FNIS Flyer, if it is installed, are as that mod needs them}
+String Property HackedEvent Auto
+{Of the namespace FNISFlyer: the name that the patcher must give the start event in the master. Told in the notes}
 String Property Mode = "event" Auto
 {"event": wait for the done event. "look": only send the start event, a person tells. "variable": read the
 variable of the graph. "paired": play PairIdle with Partner as the target. "offset": an offset arm on the
@@ -483,26 +483,19 @@ Function ShowNotes(String now)
 	If index < Notes.Length
 		text += "\n\n" + Tests[index] + ":\n" + Notes[index]
 	EndIf
-	If ChecksFlyer
-		text += "\n" + FlyerNote()
+	If HackedEvent != ""
+		text += "\n" + HackNote()
 	EndIf
 	Debug.MessageBox(text)
 EndFunction
 
-; FNIS Flyer sends its events with its namespace in front, though its list has them without. A patcher must know that
-; (the "event hack"), or that mod does not work. The graph of the player tells which of the two it has.
-String Function FlyerNote()
-	Actor player = Game.GetPlayer()
-	String inList = "FNISfl_ToggleACon_Fwd"
-	String hacked = "FNISFlyer_" + inList
-	If RegisterForAnimationEvent(player, hacked)
-		UnregisterForAnimationEvent(player, hacked)
-		Return "FNIS Flyer is installed: event hack applied"
-	ElseIf RegisterForAnimationEvent(player, inList)
-		UnregisterForAnimationEvent(player, inList)
-		Return "FNIS Flyer is installed: event hack NOT applied, it will not work"
+; Is the event in the graph as the patcher must have made it?
+String Function HackNote()
+	If RegisterForAnimationEvent(Self, HackedEvent)
+		UnregisterForAnimationEvent(Self, HackedEvent)
+		Return "Event hack: applied (" + HackedEvent + " is in the graph)"
 	EndIf
-	Return "FNIS Flyer is not installed: event hack not checked"
+	Return "Event hack: NOT applied (no " + HackedEvent + " in the graph)"
 EndFunction
 
 ; Repeats only this test from the next start on, -1: the default ones in turn.

@@ -14,7 +14,7 @@ use behavior_patch::{
     fnis::{self, Animation, Entry, Step, What},
 };
 
-use crate::kind::{ANIM_OBJECT, ANIM_VAR, Kind, TRIGGER_SOUND, TRIGGERS, alternate};
+use crate::kind::{ANIM_OBJECT, ANIM_VAR, Kind, TRIGGER_SOUND, TRIGGERS, alternate, flyer};
 
 /// A format of patches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -179,10 +179,14 @@ impl Case {
     }
 
     /// The event that starts it, e.g. `PTSF_Nem_b`. The same for all species (each has its own graph), except
-    /// those of [`Self::is_creature_pair`].
+    /// those of [`Self::is_creature_pair`]. Those of [`flyer`] are as that mod has them.
     #[must_use]
     pub fn start_event(&self) -> String {
-        format!("PTSF_{}_{}", self.tag(), self.kind_name())
+        match self.kind {
+            Kind::FlyerB => flyer::BASIC.to_owned(),
+            Kind::FlyerS => flyer::SEQUENCE[0].to_owned(),
+            _ => format!("PTSF_{}_{}", self.tag(), self.kind_name()),
+        }
     }
 
     /// The event of a line of the list: the start event, then `PTSF_Fnis_s2`, ...
@@ -190,8 +194,15 @@ impl Case {
     pub fn step_event(&self, step: usize) -> String {
         match step {
             0 => self.start_event(),
+            1 if self.kind == Kind::FlyerS => flyer::SEQUENCE[1].to_owned(),
             _ => format!("{}{}", self.start_event(), step.saturating_add(1)),
         }
+    }
+
+    /// The name that the master must have for the event: the "event hack" of FNIS Flyer.
+    #[must_use]
+    pub fn hacked_event(&self) -> Option<String> {
+        (self.kind == Kind::FlyerB).then(|| format!("{}_{}", flyer::NAMESPACE, self.start_event()))
     }
 
     /// The event at the end of the animation, that the script waits for.
@@ -220,6 +231,7 @@ impl Case {
             (Format::Fnis, None) if self.is_creature_pair() => "PTSFCP".to_owned(),
             // A definition of another sort than those of the other kinds, as the mods with it have it.
             (Format::Fnis, _) if self.kind == Kind::Aa => "PTSFAA".to_owned(),
+            (Format::Fnis, _) if self.kind.is_flyer() => flyer::NAMESPACE.to_owned(),
             (Format::Fnis, _) => "PTSF".to_owned(),
             (format, _) => format!("PTSF{}", format.tag()),
         }
@@ -630,6 +642,11 @@ mod tests {
         let pair = Case { species: &TROLL, format: Format::Fnis, kind: Kind::Km, broken: None };
         assert_eq!(pair.start_event(), "PTSF_Fnis_troll_km");
         assert_eq!(pair.anim_game_path(), "Animations\\PTSFCP\\ptsf_fnis_troll_km.hkx");
+
+        let flyer = Case { format: Format::Fnis, kind: Kind::FlyerB, ..case };
+        assert_eq!(flyer.start_event(), "FNISfl_Exit2");
+        assert_eq!(flyer.hacked_event().unwrap(), "FNISFlyer_FNISfl_Exit2");
+        assert_eq!(flyer.anim_game_path(), "Animations\\FNISFlyer\\ptsf_fnis_flyer_b.hkx");
     }
 
     #[test]

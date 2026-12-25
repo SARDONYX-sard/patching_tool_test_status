@@ -37,7 +37,7 @@ const PATCHERS: [(&str, &str, &str); 4] = [
     ("fnis", "FNIS", "Reads FNIS lists only."),
 ];
 
-const PARTS: [Part; 8] = [
+const PARTS: [Part; 9] = [
     Part {
         folder: "fnis",
         name: "FNIS",
@@ -45,6 +45,14 @@ const PARTS: [Part; 8] = [
         read_by: &["dmerge", "nemesis", "pandora", "fnis"],
         breaks: &[],
         recommended: true,
+    },
+    Part {
+        folder: "fnis_flyer",
+        name: "FNIS Flyer events",
+        description: "An FNIS list with the namespace FNISFlyer and events of FNIS Flyer (FNISfl_Exit2, FNISfl_Start): does the patcher treat them as that mod needs it? Do not install it together with the real FNIS Flyer: its list and behavior have the same paths, so one of the two takes the place of the other.",
+        read_by: &["dmerge", "nemesis", "pandora", "fnis"],
+        breaks: &[],
+        recommended: false,
     },
     Part {
         folder: "nemesis",

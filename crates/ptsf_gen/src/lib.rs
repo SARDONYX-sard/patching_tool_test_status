@@ -7,6 +7,7 @@
 //! ```text
 //! dist/core      the plugin, the scripts
 //! dist/fnis      FNIS lists, behaviors and animations
+//! dist/fnis_flyer  an FNIS list with the namespace and events of FNIS Flyer: it takes the place of that mod's
 //! dist/nemesis   Nemesis patches and animations
 //! dist/pandora   Pandora patches and animations
 //! dist/pns       Nemesis patches with Pandora syntax, and animations
@@ -59,6 +60,8 @@ fn part_of(case: &Case) -> &'static str {
         (Some(Broken::NoFile), _) => "broken_file",
         (Some(_), _) => "broken",
         (None, Format::Fnis) if case.anim_folder() == "PTSFCP" => "creature_paired",
+        // The files have the paths of those of the real mod: only for who does not have it.
+        (None, Format::Fnis) if case.kind.is_flyer() => "fnis_flyer",
         (None, Format::Fnis) => "fnis",
         (None, Format::Nemesis) => "nemesis",
         (None, Format::PandoraPatch) => "pandora",
