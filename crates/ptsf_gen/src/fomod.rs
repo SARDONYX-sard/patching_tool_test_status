@@ -174,7 +174,7 @@ pub fn files(locales: &[Locale]) -> Files {
     files
 }
 
-/// Of a group with one choice: the first is the default.
+/// Of the languages: the first, English, is the default.
 const fn default_type(index: usize) -> &'static str {
     if index == 0 { "Recommended" } else { "Optional" }
 }
@@ -224,8 +224,8 @@ fn module_config(locales: &[Locale]) -> String {
 \t\t\t\t\t<plugins order=\"Explicit\">
 ",
     );
-    for (index, (flag, name, description)) in PATCHERS.iter().enumerate() {
-        let kind = default_type(index);
+    // None is recommended: the mod tests all of them alike. Only what the chosen one reads is, in the next step.
+    for (flag, name, description) in &PATCHERS {
         let _ = write!(
             out,
             "\t\t\t\t\t\t<plugin name=\"{name}\">
@@ -234,7 +234,7 @@ fn module_config(locales: &[Locale]) -> String {
 \t\t\t\t\t\t\t\t<flag name=\"patcher\">{flag}</flag>
 \t\t\t\t\t\t\t</conditionFlags>
 \t\t\t\t\t\t\t<typeDescriptor>
-\t\t\t\t\t\t\t\t<type name=\"{kind}\" />
+\t\t\t\t\t\t\t\t<type name=\"Optional\" />
 \t\t\t\t\t\t\t</typeDescriptor>
 \t\t\t\t\t\t</plugin>
 ",
@@ -329,6 +329,16 @@ mod tests {
             let part = part.split("</plugin>").next().unwrap();
             assert!(part.contains("NotUsable"), "{name}");
         }
+    }
+
+    #[test]
+    fn no_patcher_is_recommended() {
+        let config = module_config(&[Locale::english()]);
+        let patchers = config.split("<installStep name=\"Patcher\">").nth(1).unwrap();
+        let patchers = patchers.split("</installStep>").next().unwrap();
+
+        assert_eq!(patchers.matches("<type name=\"Optional\" />").count(), PATCHERS.len());
+        assert!(!patchers.contains("Recommended"));
     }
 
     #[test]
