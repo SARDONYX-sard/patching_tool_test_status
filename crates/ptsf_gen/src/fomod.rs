@@ -1,20 +1,17 @@
 //! The installer: `fomod/info.xml` and `fomod/ModuleConfig.xml`, next to the parts in the output folder.
 //!
 //! ```text
-//! step 1  the language of the test cell      English | one of `locales`  (which plugin)
-//! step 2  the patcher that will be run      d-merge | Nemesis | New Nemesis | Pandora | FNIS   (sets the flag `patcher`)
-//! step 3  the formats to test               any of the parts; what the patcher cannot read is marked:
+//! step 1  the patcher that will be run      d-merge | Nemesis | New Nemesis | Pandora | FNIS   (sets the flag `patcher`)
+//! step 2  the formats to test               any of the parts; what the patcher cannot read is marked:
 //!         - Pandora Nemesis syntax with Nemesis: not usable (Nemesis stops at it, ERR 2004)
 //!         - a format the patcher does not read: "could be usable" (installed, it shows NG in game)
 //! ```
 //!
-//! `core` (the scripts) is always installed. The output folder is the package: zip it with the
+//! `core` (the scripts and the plugin) is always installed. The output folder is the package: zip it with the
 //! parts and `fomod`.
 use std::fmt::Write as _;
 
 use behavior_patch::Files;
-
-use crate::locale::Locale;
 
 /// A part of the mod, as an option.
 struct Part {
@@ -159,7 +156,7 @@ fn escape(text: &str) -> String {
 
 /// `info.xml` and `ModuleConfig.xml`, of the folder `fomod`.
 #[must_use]
-pub fn files(locales: &[Locale]) -> Files {
+pub fn files() -> Files {
     let mut files = Files::new();
     let info = "<?xml version=\"1.0\" encoding=\"utf-8\"?>
 <fomod>
@@ -170,16 +167,11 @@ pub fn files(locales: &[Locale]) -> Files {
 </fomod>
 ";
     files.insert("info.xml".to_owned(), info.as_bytes().to_vec());
-    files.insert("ModuleConfig.xml".to_owned(), module_config(locales).into_bytes());
+    files.insert("ModuleConfig.xml".to_owned(), module_config().into_bytes());
     files
 }
 
-/// Of the languages: the first, English, is the default.
-const fn default_type(index: usize) -> &'static str {
-    if index == 0 { "Recommended" } else { "Optional" }
-}
-
-fn module_config(locales: &[Locale]) -> String {
+fn module_config() -> String {
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>
 <config xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:noNamespaceSchemaLocation=\"http://qconsulting.ca/fo3/ModConfig5.0.xsd\">
@@ -188,36 +180,6 @@ fn module_config(locales: &[Locale]) -> String {
 \t\t<folder source=\"core\" destination=\"\" />
 \t</requiredInstallFiles>
 \t<installSteps order=\"Explicit\">
-\t\t<installStep name=\"Language\">
-\t\t\t<optionalFileGroups order=\"Explicit\">
-\t\t\t\t<group name=\"Language of the test cell\" type=\"SelectExactlyOne\">
-\t\t\t\t\t<plugins order=\"Explicit\">
-",
-    );
-    for (index, locale) in locales.iter().enumerate() {
-        let name = escape(locale.get("English"));
-        let description = escape(locale.get("The explanations of the tests in the game are in English."));
-        let _ = write!(
-            out,
-            "\t\t\t\t\t\t<plugin name=\"{name}\">
-\t\t\t\t\t\t\t<description>{description}</description>
-\t\t\t\t\t\t\t<files>
-\t\t\t\t\t\t\t\t<folder source=\"{}\" destination=\"\" />
-\t\t\t\t\t\t\t</files>
-\t\t\t\t\t\t\t<typeDescriptor>
-\t\t\t\t\t\t\t\t<type name=\"{}\" />
-\t\t\t\t\t\t\t</typeDescriptor>
-\t\t\t\t\t\t</plugin>
-",
-            locale.part(),
-            default_type(index)
-        );
-    }
-    out.push_str(
-        "\t\t\t\t\t</plugins>
-\t\t\t\t</group>
-\t\t\t</optionalFileGroups>
-\t\t</installStep>
 \t\t<installStep name=\"Patcher\">
 \t\t\t<optionalFileGroups order=\"Explicit\">
 \t\t\t\t<group name=\"The patcher you will run\" type=\"SelectExactlyOne\">
@@ -323,7 +285,7 @@ mod tests {
         for part in PARTS.iter().filter(|part| part.recommended && part.breaks.is_empty()) {
             assert!(!matches!(part.folder, "pns" | "fnis_rd_z" | "creature_paired"), "{}", part.folder);
         }
-        let config = module_config(&[Locale::english()]);
+        let config = module_config();
         for name in ["Pandora Nemesis syntax", "FNIS RD in degrees", "Creature pa and km (new)"] {
             let part = config.split(&format!("<plugin name=\"{name}\">")).nth(1).unwrap();
             let part = part.split("</plugin>").next().unwrap();
@@ -333,7 +295,7 @@ mod tests {
 
     #[test]
     fn no_patcher_is_recommended() {
-        let config = module_config(&[Locale::english()]);
+        let config = module_config();
         let patchers = config.split("<installStep name=\"Patcher\">").nth(1).unwrap();
         let patchers = patchers.split("</installStep>").next().unwrap();
 
@@ -343,7 +305,7 @@ mod tests {
 
     #[test]
     fn pandora_nemesis_syntax_is_not_usable_with_nemesis() {
-        let config = module_config(&[Locale::english()]);
+        let config = module_config();
         let pns = config.split("<plugin name=\"Pandora Nemesis syntax\">").nth(1).unwrap();
         let pns = pns.split("</plugin>").next().unwrap();
         assert!(pns.contains("value=\"nemesis\" />\n\t\t\t\t\t\t\t\t\t\t\t</dependencies>\n\t\t\t\t\t\t\t\t\t\t\t<type name=\"NotUsable\" />"));

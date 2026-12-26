@@ -5,8 +5,7 @@
 //! Each part is a folder of `--out`, like a mod of Mod Organizer, and an option of the fomod:
 //!
 //! ```text
-//! dist/core      the scripts
-//! dist/core_en-US, core_ja-JP, ...  the plugin in a language of `locales`: one of them
+//! dist/core      the scripts, and the plugin in the language of `--lang`
 //! dist/fnis      FNIS lists, behaviors and animations
 //! dist/fnis_options  an FNIS list with options that few mods use: a patcher may not know them
 //! dist/fnis_rd_z an FNIS list with the angles of `RD` in degrees: Nemesis stops at it
@@ -97,6 +96,10 @@ pub struct Options {
     #[arg(long, value_name = "DIR", default_value = "scripts")]
     scripts: PathBuf,
 
+    /// The language of the explanations in the game: `en-US`, or a file of `locales`, e.g. `ja-JP`
+    #[arg(short, long, value_name = "TAG", default_value = locale::ENGLISH)]
+    lang: String,
+
     /// The folder `locales` of the repository: a file for each language but English
     #[arg(long, value_name = "DIR", default_value = "locales")]
     locales: PathBuf,
@@ -121,14 +124,14 @@ pub fn generate(options: &Options) -> Result<(), String> {
     let game = &GameFiles::open(options.vanilla.as_ref().unwrap_or(&skyrim))?;
 
     let cases = all_cases();
-    let locales = Locale::read_all(&options.locales)?;
+    let locale = Locale::read(&options.locales, &options.lang)?;
     let mut parts = Parts::new();
     add_animations(game, &cases, &mut parts)?;
     add_fnis(&cases, &mut parts)?;
     add_patches(game, &cases, &mut parts)?;
-    add_core(&cases, options, &locales, &skyrim, &mut parts)?;
-    parts.insert("fomod".to_owned(), fomod::files(&locales));
-    for problem in locales.iter().flat_map(Locale::problems) {
+    add_core(&cases, options, &locale, &skyrim, &mut parts)?;
+    parts.insert("fomod".to_owned(), fomod::files());
+    for problem in locale.problems() {
         eprintln!("{problem}");
     }
 
@@ -140,7 +143,7 @@ pub fn generate(options: &Options) -> Result<(), String> {
     let targets = pandora_targets(&cases);
     std::fs::write(out.join("pandora_targets.tsv"), targets)
         .map_err(|error| format!("pandora_targets.tsv: {error}"))?;
-    println!("{} cases, written to {}", cases.len(), out.display());
+    println!("{} cases in {}, written to {}", cases.len(), options.lang, out.display());
     Ok(())
 }
 
@@ -390,25 +393,23 @@ fn pandora_targets(cases: &[Case]) -> String {
     lines.into_iter().collect()
 }
 
-/// The plugins with the test cell, one for each language, and the scripts.
+/// The plugin with the test cell, and the scripts.
 fn add_core(
     cases: &[Case],
     options: &Options,
-    locales: &[Locale],
+    locale: &Locale,
     skyrim: &Path,
     parts: &mut Parts,
 ) -> Result<(), String> {
     let (scripts, work) = (&options.scripts, &options.work);
     std::fs::create_dir_all(work).map_err(|error| format!("{}: {error}", work.display()))?;
-    for locale in locales {
-        let xml = plugin::xml(cases, locale);
-        let part = parts.entry(locale.part()).or_default();
-        part.insert(plugin::FILE_NAME.to_owned(), plugin::to_esp(&xml)?);
-
-        let path = work.join(format!("plugin_{}.xml", locale.part()));
-        std::fs::write(&path, &xml).map_err(|error| format!("{}: {error}", path.display()))?;
-    }
     let core = parts.entry("core".to_owned()).or_default();
+
+    let xml = plugin::xml(cases, locale);
+    core.insert(plugin::FILE_NAME.to_owned(), plugin::to_esp(&xml)?);
+    let path = work.join("plugin.xml");
+    std::fs::write(&path, &xml).map_err(|error| format!("{}: {error}", path.display()))?;
+
     papyrus::add(&scripts.join("source"), &scripts.join("stubs"), skyrim, work, core)
 }
 

@@ -6,9 +6,8 @@
 //!
 //! - The keys are the English texts. What has no key is shown in English, and `cargo dist` tells it.
 //! - `{}` is where a name goes.
-//! - `English` is the name of the language in the installer.
 //!
-//! So a new language is a new file: `cargo dist` makes a plugin of it, and the installer asks which one to install.
+//! So a new language is a new file: `cargo dist --lang <tag>` makes the mod in it. A package has one language only.
 //!
 //! Not translated: names of kinds, formats, events and files, and the results (`OK`, `NG (no ...)`), which are also
 //! written to the log, so that the log of one person can be read by another.
@@ -17,6 +16,9 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
+
+/// The language that needs no file.
+pub const ENGLISH: &str = "en-US";
 
 /// The texts of one language.
 #[derive(Debug, Default)]
@@ -32,7 +34,7 @@ pub struct Locale {
 impl Locale {
     #[must_use]
     pub fn english() -> Self {
-        Self { tag: "en-US".to_owned(), ..Self::default() }
+        Self { tag: ENGLISH.to_owned(), ..Self::default() }
     }
 
     /// `json`: see the [module](self).
@@ -41,32 +43,23 @@ impl Locale {
         Ok(Self { tag: tag.to_owned(), texts: Some(texts), ..Self::default() })
     }
 
-    /// English, then those of `folder`, by their names.
+    /// The language `tag`: English, or `<tag>.json` of `folder`.
     ///
     /// # Errors
-    /// The folder or a file cannot be read, or is not as the [module](self) says.
-    pub fn read_all(folder: &Path) -> Result<Vec<Self>, String> {
-        let error = |path: &Path, error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
-        let mut paths = Vec::new();
-        for entry in std::fs::read_dir(folder).map_err(|e| error(folder, &e))? {
-            paths.push(entry.map_err(|e| error(folder, &e))?.path());
+    /// There is no such language, or its file is not as the [module](self) says.
+    pub fn read(folder: &Path, tag: &str) -> Result<Self, String> {
+        if tag == ENGLISH {
+            return Ok(Self::english());
         }
-        paths.retain(|path| path.extension().is_some_and(|extension| extension == "json"));
-        paths.sort();
 
-        let mut locales = vec![Self::english()];
-        for path in paths {
-            let tag = path.file_stem().unwrap_or_default().to_string_lossy();
-            let json = std::fs::read_to_string(&path).map_err(|e| error(&path, &e))?;
-            locales.push(Self::new(&tag, &json).map_err(|e| error(&path, &e))?);
+        let tags = tags(folder)?;
+        if !tags.iter().any(|known| known == tag) {
+            return Err(format!("no language `{tag}`: there are {}", tags.join(", ")));
         }
-        Ok(locales)
-    }
 
-    /// The part of the mod with the plugin in this language, e.g. `core_ja-JP`.
-    #[must_use]
-    pub fn part(&self) -> String {
-        format!("core_{}", self.tag)
+        let path = folder.join(format!("{tag}.json"));
+        let json = std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        Self::new(tag, &json).map_err(|error| format!("{}: {error}", path.display()))
     }
 
     /// An English text in this language.
@@ -89,9 +82,39 @@ impl Locale {
     }
 }
 
+/// The languages that there are: English, then the files of `folder`, by their names.
+fn tags(folder: &Path) -> Result<Vec<String>, String> {
+    let error = |error: std::io::Error| format!("{}: {error}", folder.display());
+    let mut tags = Vec::new();
+    for entry in std::fs::read_dir(folder).map_err(error)? {
+        let path = entry.map_err(error)?.path();
+        if path.extension().is_some_and(|extension| extension == "json") {
+            tags.push(path.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+        }
+    }
+    tags.sort();
+    tags.insert(0, ENGLISH.to_owned());
+    Ok(tags)
+}
+
+/// All languages of the repository.
+#[cfg(test)]
+pub fn all() -> Vec<Locale> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+    let tags = tags(&folder).unwrap();
+    tags.iter().map(|tag| Locale::read(&folder, tag).unwrap()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unknown_language_is_an_error_that_tells_the_known_ones() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+        let error = Locale::read(&folder, "xx-XX").unwrap_err();
+        assert!(error.contains("en-US, ja-JP"), "{error}");
+    }
 
     #[test]
     fn a_text_without_a_translation_is_english() {

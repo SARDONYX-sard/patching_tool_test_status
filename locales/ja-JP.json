@@ -109,7 +109,5 @@
   "Walk around: your right arm must stay forward while the legs walk. Activate this actor again to stop.": "歩き回ってください。脚は歩き、右腕は前に出たままなら成功です。もう一度話しかけると終わります。",
   "The offset arm is off": "オフセットアームを終えました",
   "{} in turn": "{}を順に",
-  "Only {}": "{}だけ",
-  "English": "日本語",
-  "The explanations of the tests in the game are in English.": "ゲーム内のテストの説明が日本語になります。日本語を表示できるフォントが必要です。結果(OK、NG)とログは英語のままです。"
+  "Only {}": "{}だけ"
 }

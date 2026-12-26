@@ -1200,9 +1200,7 @@ mod tests {
     /// Fix `locales/*.json` if this fails.
     #[test]
     fn the_locales_have_all_texts_and_no_others() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
-        let locales = Locale::read_all(&folder).unwrap();
-        let _ = crate::fomod::files(&locales);
+        let locales = crate::locale::all();
         for locale in &locales {
             let esp = to_esp(&xml(&crate::all_cases(), locale)).unwrap();
             let reset = locale.get("Reset").as_bytes();

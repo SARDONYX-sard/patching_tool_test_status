@@ -196,8 +196,7 @@ mod tests {
 
     #[test]
     fn a_message_box_can_show_all_notes() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
-        let locales = Locale::read_all(&folder).unwrap();
+        let locales = crate::locale::all();
         for case in crate::all_cases() {
             for locale in &locales {
                 let note = note(&case, locale);
