@@ -80,7 +80,7 @@ It is made for these versions; others may give other results:
 |---|---|
 | FNIS | Behavior SE 7.6 |
 | Nemesis | v0.84-beta |
-| New Nemesis: the rewrite, with `Nemesis_Engine.exe` | 2.0.0, built 2026-12-25 |
+| New Nemesis: the rewrite, with `Nemesis_Engine.exe` | 2.0.0 with fixes, see below |
 | Pandora | preview-dd1fc50 |
 | d-merge | later than v3.0.0-beta.1: some FNIS tests (`fu`, `fuo`, `ch`, ...) need fixes that this version does not have |
 
@@ -92,7 +92,6 @@ that reads them can read, and what stops one of them is an option of its own in 
 | Pandora Nemesis syntax | Nemesis (ERR 2004) |
 | FNIS RD in degrees (`RD 1.25 90`) | Nemesis (ERR 1088) |
 | Creature pa and km | FNIS |
-| FNIS chair (`ch`) | New Nemesis (`Invalid xml structure`) |
 
 `FNIS options` (`fu` with `-AV`, `-h`, `-st` or a lifting `MD`, and `pa` with `AnimObject/2`) is an option of its own too:
 it was not tried with Nemesis v0.84. Pandora does not know `-AV`, and takes `AnimObject/2` as a name.
@@ -107,20 +106,19 @@ What Nemesis (v0.84-beta) does not do, so that these tests are NG with it:
   has the wildcard in a state machine of its own.
 
 The new Nemesis reads other patches than v0.84: those of the part New Nemesis (`nemesis_engine/mods/<code>`, `.nemx`), which no
-other patcher reads. It needs templates of the behaviors (`meshes/**.nemx`), and stops with `Malformed hkVector4` at those
-that have `-nan(ind)` in them. What it does not do, so that these tests are NG with it:
+other patcher reads. The tests are for a version with fixes, not for the published 2.0.0: build the branch `complete-rewrite` of
+[this fork](https://github.com/SARDONYX-forks/Project-New-Reign---Nemesis-Main), from `69f71ae5` on. Install all of its package: also
+`meshes/actors/character/behaviors/behavior_template.nemx` and `scripts/FNIS_aa.pex` are new. 2.0.0 patches
+nothing at all here: it stops at `ch`, and at a sequence with `MD` or `RD`, which the part `fnis` has.
 
-- FNIS `b`, `s`, `so`, `o` and all that is made of them (`md`, `rd`, `t`, `sub`, `k`, `bsa`): it registers the animations and
-  writes the motion, but says nothing about `behavior_template.nemx`, which its templates for the states are for and which is
-  not there. So there are no events and no states.
-- FNIS `s`: not registered either. The template has its `#0029.nemx` in `behaviors/characters` instead of `characters`. A
-  sequence with `MD` or `RD` needs the number of the animation, and stops it.
-- FNIS `ch`: one of the line numbers of its template (`mt_behavior/#0085.nemx`) is too small by 1.
-- FNIS `pa`, `km`: no animation set. It looks for `animationdatasinglefile` twice, never for the folder with the sets.
-- FNIS `fuo`: the object stays in the hand at the end. In the options: `-st`, a lifting `MD`, and `AnimObject/2`.
-- FNIS `AnimVar`, and lists of creatures. Its alternate animations have variables of other names (`Nemesis_AA...`).
-- New Nemesis patches: of the sets of the game, only the first that is changed gets its new animations, and all later ones are
-  left out. Here that is the one of `DraugrSkeletonProject`; the draugr of the test is of the other project, and is right.
+What it does not do with the fixes, so that these tests are NG with it:
+
+- Lists of creatures. Their animations are only in the part New Nemesis.
+- FNIS `AnimVar`.
+- FNIS `fu` with an `MD` that lifts the actor, in the options.
+
+The scripts of the alternate animations are `FNIS_aa.pex` of its package, and `FNIS_aa2.pex` that it writes. FNIS and
+Dyn FNIS AA Functions have files of the same names: let those of the new Nemesis win.
 
 What Pandora (preview-dd1fc50) does not do, so that these tests are NG with it:
 

@@ -43,8 +43,8 @@ const PATCHERS: [(&str, &str, &str); 5] = [
     ),
     (
         "nemx",
-        "New Nemesis (2.0, the rewrite)",
-        "Reads only its own .nemx patches, and FNIS lists of humans. Of these, only ofa, fu and fuo can play: b, s, so and o have no state in the game's behavior, pa and km no animation set. Stops at ch, and at a sequence with MD or RD (FNIS Flyer).",
+        "New Nemesis (2.0, the rewrite, with fixes: see the README)",
+        "Reads only its own .nemx patches, and FNIS lists of humans. Of these, AnimVar is NG, and an MD of fu does not lift the actor. The published 2.0.0 does not have the fixes: b, s, so, o, pa and km are NG with it. It stops at ch and at a sequence with MD or RD, which the part FNIS has, and patches nothing then.",
     ),
     (
         "pandora",
@@ -66,15 +66,15 @@ const PARTS: [Part; 12] = [
     Part {
         folder: "fnis_ch",
         name: "FNIS chair (ch)",
-        description: "An FNIS list with ch: animations of an actor who sits on a chair of the game, eats and moves its arms. The new Nemesis stops at it (invalid XML structure), and patches nothing then.",
-        read_by: &["dmerge", "nemesis", "pandora", "fnis"],
-        breaks: &["nemx"],
+        description: "An FNIS list with ch: animations of an actor who sits on a chair of the game, eats and moves its arms. The new Nemesis without fixes stops at it, and patches nothing then.",
+        read_by: &["dmerge", "nemesis", "nemx", "pandora", "fnis"],
+        breaks: &[],
         recommended: true,
     },
     Part {
         folder: "fnis_options",
         name: "FNIS options",
-        description: "An FNIS list with options that few mods use: fu with -AV (a variable that is on while the actor sits), -h (the head follows you) and -st (the object stays), fu whose MD lifts the actor, and pa with an object for each actor (/2). Not tried with Nemesis v0.84. The new Nemesis does -AV and -h. Pandora ignores -AV and the MD lines.",
+        description: "An FNIS list with options that few mods use: fu with -AV (a variable that is on while the actor sits), -h (the head follows you) and -st (the object stays), fu whose MD lifts the actor, and pa with an object for each actor (/2). Not tried with Nemesis v0.84. The new Nemesis does not lift the actor. Pandora ignores -AV and the MD lines.",
         read_by: &["dmerge", "nemx", "pandora", "fnis"],
         breaks: &[],
         recommended: true,
@@ -83,7 +83,7 @@ const PARTS: [Part; 12] = [
         folder: "fnis_rd_z",
         name: "FNIS RD in degrees",
         description: "An FNIS list whose RD lines have one number, the angle in degrees, where those of the part FNIS have a quaternion. The actor must turn in the same way. Nemesis stops at it with ERR 1088, and patches nothing then.",
-        read_by: &["dmerge", "fnis"],
+        read_by: &["dmerge", "nemx", "fnis"],
         breaks: &["nemesis"],
         recommended: true,
     },
@@ -321,14 +321,10 @@ mod tests {
     #[test]
     fn the_parts_for_all_patchers_break_none() {
         for part in PARTS.iter().filter(|part| part.recommended && part.breaks.is_empty()) {
-            assert!(
-                !matches!(part.folder, "pns" | "fnis_rd_z" | "fnis_ch" | "creature_paired"),
-                "{}",
-                part.folder
-            );
+            assert!(!matches!(part.folder, "pns" | "fnis_rd_z" | "creature_paired"), "{}", part.folder);
         }
         let config = module_config(&[Locale::english()]);
-        for name in ["Pandora Nemesis syntax", "FNIS RD in degrees", "FNIS chair (ch)"] {
+        for name in ["Pandora Nemesis syntax", "FNIS RD in degrees", "Creature pa and km (new)"] {
             let part = config.split(&format!("<plugin name=\"{name}\">")).nth(1).unwrap();
             let part = part.split("</plugin>").next().unwrap();
             assert!(part.contains("NotUsable"), "{name}");
