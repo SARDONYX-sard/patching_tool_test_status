@@ -107,7 +107,7 @@ What Nemesis (v0.84-beta) does not do, so that these tests are NG with it:
 
 The new Nemesis reads other patches than v0.84: those of the part New Nemesis (`nemesis_engine/mods/<code>`, `.nemx`), which no
 other patcher reads. The tests are for a version with fixes, not for the published 2.0.0: build the branch `complete-rewrite` of
-[this fork](https://github.com/SARDONYX-forks/Project-New-Reign---Nemesis-Main), from `5c7b4bf2` on. Install all of its package: also
+[this fork](https://github.com/SARDONYX-forks/Project-New-Reign---Nemesis-Main), from `b4a64651` on. Install all of its package: also
 `meshes/actors/character/behaviors/behavior_template.nemx` and `scripts/FNIS_aa.pex` are new. 2.0.0 patches
 nothing at all here: it stops at `ch`, and at a sequence with `MD` or `RD`, which the part `fnis` has.
 
