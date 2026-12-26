@@ -1,4 +1,5 @@
-//! Nemesis patches (`Nemesis_Engine/mod/<code>/`), and Pandora's patches (`Pandora_Engine/mod/<code>/`).
+//! Nemesis patches (`Nemesis_Engine/mod/<code>/`), those of its rewrite (`nemesis_engine/mods/<code>/`), and Pandora's
+//! patches (`Pandora_Engine/mod/<code>/`).
 //!
 //! Both make the same edits as FNIS `b`, `pa` and `km`, but into the behaviors of the game directly:
 //!
@@ -17,7 +18,8 @@
 //! the second.
 //!
 //! A Nemesis patch is the whole object of the game, with the added lines between `MOD_CODE` markers. So the
-//! objects come from the files of the user, see [`Game`].
+//! objects come from the files of the user, see [`Game`]. One of the rewrite has only the added lines, and the number of
+//! the line that they come after: that is counted in the same files.
 use std::{collections::BTreeMap, fmt::Write as _};
 
 use crate::{
@@ -47,6 +49,15 @@ pub struct ModInfo<'a> {
 /// Nemesis  Nemesis_Engine     trollbehavior/ (Nemesis knows it by name)         of Nemesis
 /// Pandora  Nemesis_Engine     trollbehavior/                                    of Pandora
 /// Ext      Nemesis_EngineExt  meshes/actors/troll/behaviors/trollbehavior.bin/  of Nemesis
+/// Nemx     nemesis_engine     meshes/actors/troll/behaviors/trollbehavior.nemx  of its own
+/// ```
+///
+/// and what is in them:
+///
+/// ```text
+///          added lines                                     a new object  the number of an event
+/// Nemx     <!-- MOD_CODE_OPEN ~mymod~ --> .. MOD_CODE_CLOSE  #mymod~0      $@EventID[name]$
+/// others   <!-- MOD_CODE ~mymod~ OPEN --> .. CLOSE           #mymod$0      $eventID[name]$
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Syntax {
@@ -60,21 +71,62 @@ pub enum Syntax {
     /// Only d-merge reads it. A behavior or character file has its path, so that any can be patched: see
     /// [`ActorFiles::nemesis_knows_characters`].
     Ext,
+    /// The rewrite of Nemesis (2.0) reads only this, and nothing else does. A behavior is one file with all that is
+    /// changed in it, at its path, so that any can be patched.
+    Nemx,
 }
 
 impl Syntax {
-    const fn engine(self) -> &'static str {
+    /// The folder with the mods.
+    const fn mods(self) -> &'static str {
         match self {
-            Self::Nemesis | Self::Pandora => "Nemesis_Engine",
-            Self::Ext => "Nemesis_EngineExt",
+            Self::Nemesis | Self::Pandora => "Nemesis_Engine/mod",
+            Self::Ext => "Nemesis_EngineExt/mod",
+            Self::Nemx => "nemesis_engine/mods",
         }
     }
 
-    /// The folder in the mod with the patches of a file of an actor.
-    fn folder_of(self, actor: &ActorFiles, file: &str) -> String {
+    /// Where the patches of a file of an actor are in the mod: a folder with a file for each object, or the one file.
+    fn place_of(self, actor: &ActorFiles, file: &str) -> String {
+        let whole = |extension| format!("{}.{extension}", actor.path(file.strip_suffix(".hkx").unwrap_or(file)));
         match self {
             Self::Nemesis | Self::Pandora => stem(file).to_owned(),
-            Self::Ext => format!("meshes/{}/{}.bin", actor.folder, file.strip_suffix(".hkx").unwrap_or(file)),
+            Self::Ext => whole("bin"),
+            Self::Nemx => whole("nemx"),
+        }
+    }
+
+    /// The name of the new object `index` of a mod.
+    fn object_name(self, code: &str, index: usize) -> String {
+        match self {
+            Self::Nemesis | Self::Pandora | Self::Ext => format!("#{code}${index}"),
+            Self::Nemx => format!("#{code}~{index}"),
+        }
+    }
+
+    /// `$eventID[name]$`: the patcher writes the number of the event in the merged behavior.
+    fn event_id(self, name: &str) -> String {
+        match self {
+            Self::Nemesis | Self::Pandora | Self::Ext => format!("$eventID[{name}]$"),
+            Self::Nemx => format!("$@EventID[{name}]$"),
+        }
+    }
+
+    fn variable_id(self, name: &str) -> String {
+        match self {
+            Self::Nemesis | Self::Pandora | Self::Ext => format!("$variableID[{name}]$"),
+            Self::Nemx => format!("$@VariableID[{name}]$"),
+        }
+    }
+
+    /// Lines between the markers of the mod `code`.
+    pub(crate) fn marked(self, code: &str, lines: &str) -> String {
+        let lines = lines.strip_suffix('\n').unwrap_or(lines);
+        match self {
+            Self::Nemesis | Self::Pandora | Self::Ext => {
+                format!("<!-- MOD_CODE ~{code}~ OPEN -->\n{lines}\n<!-- CLOSE -->\n")
+            }
+            Self::Nemx => format!("<!-- MOD_CODE_OPEN ~{code}~ -->\n{lines}\n<!-- MOD_CODE_CLOSE -->\n"),
         }
     }
 
@@ -88,7 +140,7 @@ impl Syntax {
     }
 
     const fn can_patch_characters(self, actor: &ActorFiles) -> bool {
-        matches!(self, Self::Ext) || actor.nemesis_knows_characters
+        matches!(self, Self::Ext | Self::Nemx) || actor.nemesis_knows_characters
     }
 }
 
@@ -149,13 +201,14 @@ impl Edits {
 
 /// Names of new objects of a mod: `#mymod$0`, `#mymod$1`, ...
 struct Names<'a> {
+    syntax: Syntax,
     code: &'a str,
     next: usize,
 }
 
 impl Names<'_> {
     fn next(&mut self) -> String {
-        let name = format!("#{}${}", self.code, self.next);
+        let name = self.syntax.object_name(self.code, self.next);
         self.next = self.next.saturating_add(1);
         name
     }
@@ -245,15 +298,6 @@ pub fn stem(path: &str) -> &str {
     name.strip_suffix(".hkx").unwrap_or(name)
 }
 
-/// `$eventID[name]$`: Nemesis and Pandora write the number of the event in the merged behavior.
-fn event_id(name: &str) -> String {
-    format!("$eventID[{name}]$")
-}
-
-fn variable_id(name: &str) -> String {
-    format!("$variableID[{name}]$")
-}
-
 /// What is added to the files of `actor`. The pairs of a human and a creature are also of the human.
 #[derive(Default)]
 struct OfActor<'a> {
@@ -304,8 +348,8 @@ fn edits_of(
     additions: &OfActor<'_>,
     names: &mut Names<'_>,
     first_state: &mut i32,
-    syntax: Syntax,
 ) -> Result<Edits, String> {
+    let syntax = names.syntax;
     let mut edits = Edits::default();
     let effect = names.next();
     edits.objects.push((effect.clone(), hkb::blending_effect(&effect, &format!("{}_Blend", names.code))));
@@ -324,7 +368,7 @@ fn edits_of(
             let state_id = new_state_id()?;
             let event = pair.event_of(role);
             let transition = |to_state_id| Transition {
-                event: event_id(&event),
+                event: syntax.event_id(&event),
                 to_state_id,
                 // Those of the game: a blend for the human, none for creatures.
                 effect: if actor.is_character() { "#0111" } else { "null" }.to_owned(),
@@ -351,7 +395,7 @@ fn edits_of(
         edits.events.push(play.event.clone());
         edits.add_events(templates, play.sends.iter().map(|sent| sent.event.as_str()));
         let transition = Transition {
-            event: event_id(&play.event),
+            event: syntax.event_id(&play.event),
             to_state_id: state_id,
             effect: effect.clone(),
             global: true,
@@ -365,7 +409,7 @@ fn edits_of(
         let mut generator = clip.clone();
         if play.motion.is_some() {
             let driven = [names.next(), names.next(), names.next()];
-            let variable = variable_id(hkb::ANIMATION_DRIVEN);
+            let variable = syntax.variable_id(hkb::ANIMATION_DRIVEN);
             let new = hkb::animation_driven(driven.each_ref().map(String::as_str), &play.event, &clip, &variable);
             edits.objects.extend(driven.iter().cloned().zip(new));
             [generator, ..] = driven;
@@ -374,7 +418,7 @@ fn edits_of(
         let way_back = actor.return_state.map(|to_state_id| {
             let name = names.next();
             let transition = Transition {
-                event: event_id(actor.return_event),
+                event: syntax.event_id(actor.return_event),
                 to_state_id,
                 effect: effect.clone(),
                 global: false,
@@ -386,8 +430,8 @@ fn edits_of(
         let [enter, exit] = match &play.object {
             Some(object) => {
                 let [payload, enter, exit] = [names.next(), names.next(), names.next()];
-                let shows = [(event_id("AnimObjLoad"), &*payload), (event_id("AnimObjDraw"), &*payload)];
-                let hides = [(event_id("AnimObjectUnequip"), "null")];
+                let shows = [(syntax.event_id("AnimObjLoad"), &*payload), (syntax.event_id("AnimObjDraw"), &*payload)];
+                let hides = [(syntax.event_id("AnimObjectUnequip"), "null")];
                 edits.add_events(templates, ["AnimObjLoad", "AnimObjDraw", "AnimObjectUnequip"]);
                 edits.objects.push((payload.clone(), hkb::string_payload(&payload, object)));
                 edits.objects.push((enter.clone(), hkb::event_properties(&enter, &shows)));
@@ -402,9 +446,10 @@ fn edits_of(
         edits
             .objects
             .push((clip.clone(), hkb::clip_generator(&clip, &play.clip, &play.animation, Some(&triggers), true)));
-        let mut sent = edits
-            .triggers(&play.sends, names, |sent| Trigger::before_end(sent.time - play.duration, event_id(&sent.event)));
-        sent.push(Trigger::before_end(-0.05, event_id(actor.return_event)));
+        let mut sent = edits.triggers(&play.sends, names, |sent| {
+            Trigger::before_end(sent.time - play.duration, syntax.event_id(&sent.event))
+        });
+        sent.push(Trigger::before_end(-0.05, syntax.event_id(actor.return_event)));
         edits.objects.push((triggers.clone(), hkb::clip_triggers(&triggers, &sent)));
     }
     Ok(edits)
@@ -444,11 +489,12 @@ fn pair_state(
     wildcard: Option<Transition>,
     names: &mut Names<'_>,
 ) -> String {
+    let syntax = names.syntax;
     let event = pair.event_of(role);
     let is_kill_move = pair.kind == PairKind::KillMove;
     let [clip, triggers, sync] = [names.next(), names.next(), names.next()];
 
-    let at = |time, event: &str| Trigger::new(time, event_id(event));
+    let at = |time, event: &str| Trigger::new(time, syntax.event_id(event));
     let mut sent = Vec::new();
     if is_kill_move {
         sent.push(at(0.0, if role == PairRole::First { "NPCKillMoveStart" } else { "2_KillMoveStart" }));
@@ -468,8 +514,8 @@ fn pair_state(
     let mut enter_event = None;
     if actor.is_character() {
         let [enter, exit] = [names.next(), names.next()];
-        add(&enter, hkb::event_properties(&enter, &[(event_id("HeadTrackingOff"), "null")]));
-        let on_exit = [(event_id("HeadTrackingOn"), "null"), (event_id("AnimObjectUnequip"), "null")];
+        add(&enter, hkb::event_properties(&enter, &[(syntax.event_id("HeadTrackingOff"), "null")]));
+        let on_exit = [(syntax.event_id("HeadTrackingOn"), "null"), (syntax.event_id("AnimObjectUnequip"), "null")];
         add(&exit, hkb::event_properties(&exit, &on_exit));
         let mut events = StateEvents { enter: Some(&enter), exit: Some(&exit), transitions: None };
         let wildcards = wildcard.map(|transition| {
@@ -481,7 +527,7 @@ fn pair_state(
             let [state, machine, bindings] = [names.next(), names.next(), names.next()];
             let of = format!("{event}_{variable}");
             add(&state, hkb::state_info_with(&state, &format!("{of}_State"), 0, &generator, &events));
-            add(&bindings, hkb::variable_bindings(&bindings, &[("isActive", &variable_id(variable))]));
+            add(&bindings, hkb::variable_bindings(&bindings, &[("isActive", &syntax.variable_id(variable))]));
             let states = [state];
             add(&machine, hkb::state_machine(&machine, &of, 0, &states, wildcards, Some(&bindings)));
             generator = machine;
@@ -489,7 +535,7 @@ fn pair_state(
         }
         if is_kill_move {
             let sets = [names.next(), names.next(), names.next()];
-            let variable = variable_id("Is3rdPKillOnly");
+            let variable = syntax.variable_id("Is3rdPKillOnly");
             let new = hkb::animation_driven(sets.each_ref().map(String::as_str), &event, &generator, &variable);
             for (name, xml) in sets.iter().zip(new) {
                 add(name, xml);
@@ -497,7 +543,7 @@ fn pair_state(
             [generator, ..] = sets;
             if role == PairRole::Second {
                 let target = names.next();
-                add(&target, hkb::event_properties(&target, &[(event_id("PairedKillTarget"), "null")]));
+                add(&target, hkb::event_properties(&target, &[(syntax.event_id("PairedKillTarget"), "null")]));
                 enter_event = Some(target);
             }
         }
@@ -509,69 +555,102 @@ fn pair_state(
     state
 }
 
+/// The files of a mod for Nemesis, as they are made.
+struct Patches<'a> {
+    files: Files,
+    /// e.g. `Nemesis_Engine/mod/mymod`
+    root: String,
+    code: &'a str,
+    syntax: Syntax,
+}
+
+impl Patches<'_> {
+    /// A whole object for the patches at `place`, see [`Syntax::place_of`].
+    fn object(&mut self, place: &str, name: &str, xml: &str) {
+        let root = &self.root;
+        if self.syntax == Syntax::Nemx {
+            let all = self.files.entry(format!("{root}/{place}")).or_default();
+            all.extend_from_slice(xml.as_bytes());
+            all.push(b'\n');
+        } else {
+            self.files.insert(format!("{root}/{place}/{name}.txt"), xml.as_bytes().to_vec());
+        }
+    }
+
+    /// `lines` at the end of an array of an object of the game.
+    fn append(&mut self, place: &str, behavior: &Behavior, name: &str, field: &str, lines: &str) -> Result<(), String> {
+        let object = behavior.object(name).ok_or_else(|| format!("{place}: no object {name}"))?;
+        let object = vanilla::nemesis_object(object);
+        let block = self.syntax.marked(self.code, lines);
+
+        let is_nemx = self.syntax == Syntax::Nemx;
+        let append = if is_nemx { vanilla::nemx_append } else { vanilla::nemesis_append };
+        self.object(place, name, &append(&object, field, &block)?);
+        Ok(())
+    }
+}
+
 /// A Nemesis mod: `Nemesis_Engine/mod/<code>/...`, or that of another [`Syntax`]. The additions may be for several kinds of actors.
 ///
 /// # Errors
-/// An object to patch is not in the behaviors of the game.
+/// - An object to patch is not in the behaviors of the game.
+/// - [`Syntax::Nemx`]: an animation of the game has a [`Play::motion`]. The number of a motion is that of its animation,
+///   so there would be two of that number.
 pub fn nemesis_mod(info: &ModInfo<'_>, additions: &[Addition], game: &Game, syntax: Syntax) -> Result<Files, String> {
     let code = info.code;
-    let mut files = Files::new();
-    let root = format!("{}/mod/{code}", syntax.engine());
-    files.insert(format!("{root}/info.ini"), info_ini(info).into_bytes());
+    let mut patches = Patches { files: Files::new(), root: format!("{}/{code}", syntax.mods()), code, syntax };
+    patches.files.insert(format!("{}/info.ini", patches.root), info_ini(info).into_bytes());
 
-    let mut names = Names { code, next: 0 };
+    let mut names = Names { syntax, code, next: 0 };
     let mut first_state = info.first_state_id;
     for (actor, additions) in by_actor(additions) {
         let templates = game.templates(actor)?;
-        let edits = edits_of(actor, templates, &additions, &mut names, &mut first_state, syntax)?;
-        let master = format!("{root}/{}", syntax.folder_of(actor, actor.master));
-        let object = |name: &str| {
-            let text = templates.master.object(name).ok_or_else(|| format!("{}: no object {name}", actor.master))?;
-            Ok::<_, String>(vanilla::nemesis_object(text))
-        };
-
-        let events = hkb::strings(&edits.events, 4);
-        let patched = vanilla::nemesis_append(&object(&templates.string_data)?, "eventNames", code, &events)?;
-        files.insert(format!("{master}/{}.txt", templates.string_data), patched.into_bytes());
-
-        let infos = hkb::event_infos(edits.events.len(), 4);
-        let patched = vanilla::nemesis_append(&object(&templates.graph_data)?, "eventInfos", code, &infos)?;
-        files.insert(format!("{master}/{}.txt", templates.graph_data), patched.into_bytes());
-
-        for Machine { name: machine, states, transitions } in &edits.machines {
-            let states = states.iter().fold(String::new(), |mut out, state| {
-                let _ = writeln!(out, "\t\t\t\t{state}");
-                out
-            });
-            let patched = vanilla::nemesis_append(&object(machine)?, "states", code, &states)?;
-            files.insert(format!("{master}/{machine}.txt"), patched.into_bytes());
-
-            if !transitions.is_empty() {
-                let wildcards = templates.wildcards(machine)?;
-                let transitions: String = transitions.iter().map(hkb::transition).collect();
-                let patched = vanilla::nemesis_append(&object(wildcards)?, "transitions", code, &transitions)?;
-                files.insert(format!("{master}/{wildcards}.txt"), patched.into_bytes());
-            }
-        }
-        for (name, xml) in &edits.objects {
-            files.insert(format!("{master}/{name}.txt"), xml.clone().into_bytes());
-        }
+        let edits = edits_of(actor, templates, &additions, &mut names, &mut first_state)?;
+        add_behavior(&mut patches, actor, templates, &edits)?;
 
         if !edits.animations.is_empty() && syntax.can_patch_characters(actor) {
             let paths = hkb::strings(&edits.animations, 4);
-            for (file, (character, behavior)) in actor.characters.iter().zip(&templates.characters) {
-                let folder = syntax.folder_of(actor, file);
-                let text = behavior
-                    .object(&templates.character_data)
-                    .ok_or_else(|| format!("{character}: no character data"))?;
-                let patched = vanilla::nemesis_append(&vanilla::nemesis_object(text), "animationNames", code, &paths)?;
-                files.insert(format!("{root}/{folder}/{}.txt", templates.character_data), patched.into_bytes());
+            for (file, (_, behavior)) in actor.characters.iter().zip(&templates.characters) {
+                let place = syntax.place_of(actor, file);
+                patches.append(&place, behavior, &templates.character_data, "animationNames", &paths)?;
             }
         }
-        add_anim_data(&mut files, &root, code, actor, &additions.plays, syntax);
-        add_anim_sets(&mut files, &root, code, actor, &additions.pairs, &game.sets)?;
+        add_anim_data(&mut patches, actor, &additions.plays)?;
+        add_anim_sets(&mut patches, actor, &additions.pairs, &game.sets)?;
     }
-    Ok(files)
+    Ok(patches.files)
+}
+
+/// The events, states, transitions and new objects, in the master of an actor.
+fn add_behavior(
+    patches: &mut Patches<'_>,
+    actor: &ActorFiles,
+    templates: &Templates,
+    edits: &Edits,
+) -> Result<(), String> {
+    let (master, place) = (&templates.master, patches.syntax.place_of(actor, actor.master));
+
+    let events = hkb::strings(&edits.events, 4);
+    patches.append(&place, master, &templates.string_data, "eventNames", &events)?;
+    let infos = hkb::event_infos(edits.events.len(), 4);
+    patches.append(&place, master, &templates.graph_data, "eventInfos", &infos)?;
+
+    for Machine { name: machine, states, transitions } in &edits.machines {
+        let states = states.iter().fold(String::new(), |mut out, state| {
+            let _ = writeln!(out, "\t\t\t\t{state}");
+            out
+        });
+        patches.append(&place, master, machine, "states", &states)?;
+
+        if !transitions.is_empty() {
+            let transitions: String = transitions.iter().map(hkb::transition).collect();
+            patches.append(&place, master, templates.wildcards(machine)?, "transitions", &transitions)?;
+        }
+    }
+    for (name, xml) in &edits.objects {
+        patches.object(&place, name, xml);
+    }
+    Ok(())
 }
 
 /// The clips with a motion.
@@ -579,24 +658,51 @@ pub fn nemesis_mod(info: &ModInfo<'_>, additions: &[Addition], game: &Game, synt
 /// ```text
 /// Syntax::Nemesis, Ext   animationdatasinglefile/DefaultMale~1/<clip>~mymod$0.txt, mymod$0.txt
 /// Syntax::Pandora        animationdatasinglefile/DefaultMale/<clip>.txt (the id is in it), mymod$0.txt
+/// Syntax::Nemx           meshes/animationdatasinglefile/DefaultMale.txt~1.txt/<clip>~mymod$0.txt, mymod$0.txt
 /// ```
-fn add_anim_data(files: &mut Files, root: &str, code: &str, actor: &ActorFiles, plays: &[&Play], syntax: Syntax) {
+///
+/// The second `.txt` of [`Syntax::Nemx`]: that Nemesis cuts what is after the last dot off, also of a folder. It says
+/// nothing about `DefaultMale.txt~1`, but leaves its files out, and it crashes at `DefaultMale~1`.
+///
+/// The number of a clip and of its motion is that of its animation in `animationNames`, in the files of the game.
+/// Patchers write any that is free for `mymod$0`; only the rewritten Nemesis wants a number, and has a macro for it.
+fn add_anim_data(patches: &mut Patches<'_>, actor: &ActorFiles, plays: &[&Play]) -> Result<(), String> {
+    let Patches { root, code, syntax, .. } = patches;
     let with_motion = plays.iter().filter_map(|play| Some((play, play.motion.as_ref()?)));
     for (index, (play, motion)) in with_motion.enumerate() {
-        let clip_id = format!("{code}${index}");
-        let clip = format!("{}\n{clip_id}\n1\n0\n0\n0\n", play.clip);
-        let motion = format!("{clip_id}\n{}\n{}", play.duration, motion_lines(motion));
+        let file_id = format!("{code}${index}");
+        if *syntax == Syntax::Nemx && !play.registers {
+            return Err(format!("{}: `{}` is of the game, and has a motion already", play.event, play.animation));
+        }
 
-        for project in actor.anim_data {
+        for (project, character) in actor.anim_data.iter().zip(actor.characters) {
+            let name = project.split('~').next().unwrap_or(project);
             let (folder, clip_file) = match syntax {
-                Syntax::Pandora => (project.split('~').next().unwrap_or(project), play.clip.clone()),
-                Syntax::Nemesis | Syntax::Ext => (*project, format!("{}~{clip_id}", play.clip)),
+                Syntax::Pandora => (format!("animationdatasinglefile/{name}"), play.clip.clone()),
+                Syntax::Nemesis | Syntax::Ext => {
+                    (format!("animationdatasinglefile/{project}"), format!("{}~{file_id}", play.clip))
+                }
+                Syntax::Nemx => {
+                    let project = project.replace('~', ".txt~");
+                    (format!("meshes/animationdatasinglefile/{project}.txt"), format!("{}~{file_id}", play.clip))
+                }
             };
-            let folder = format!("{root}/animationdatasinglefile/{folder}");
-            files.insert(format!("{folder}/{clip_file}.txt"), clip.clone().into_bytes());
-            files.insert(format!("{folder}/{clip_id}.txt"), motion.clone().into_bytes());
+            let clip_id = match syntax {
+                Syntax::Nemx => animation_order(&actor.path(character), &play.animation),
+                Syntax::Nemesis | Syntax::Pandora | Syntax::Ext => file_id.clone(),
+            };
+            let clip = format!("{}\n{clip_id}\n1\n0\n0\n0\n", play.clip);
+            let motion = format!("{clip_id}\n{}\n{}", play.duration, motion_lines(motion));
+            patches.files.insert(format!("{root}/{folder}/{clip_file}.txt"), clip.into_bytes());
+            patches.files.insert(format!("{root}/{folder}/{file_id}.txt"), motion.into_bytes());
         }
     }
+    Ok(())
+}
+
+/// The macro of the rewritten Nemesis for the index of an animation in the `animationNames` of a character file.
+fn animation_order(character: &str, animation: &str) -> String {
+    format!("$@AnimationOrder[{}][{animation}]$", character.replace('/', "\\"))
 }
 
 /// The number of moves and the moves, `<time> <x> <y> <z>`; the same of the turns, as quaternions.
@@ -614,33 +720,44 @@ fn motion_lines(motion: &Motion) -> String {
 
 /// The animations of pairs in the sets of an actor: see [`anim_sets`].
 fn add_anim_sets(
-    files: &mut Files,
-    root: &str,
-    code: &str,
+    patches: &mut Patches<'_>,
     actor: &ActorFiles,
     pairs: &[&Pair],
     sets: &AnimSets,
 ) -> Result<(), String> {
+    let Patches { files, root, code, syntax } = patches;
+    let is_nemx = *syntax == Syntax::Nemx;
     let Some(place) = actor.pairs.filter(|_| !pairs.is_empty()) else { return Ok(()) };
+
     for project in actor.anim_data {
         let project = sets_project(project);
-        let folder = format!("{root}/animationsetdatasinglefile/{project}");
+        let folder = if is_nemx {
+            format!("{root}/meshes/animationsetdatasinglefile/{project}.txt")
+        } else {
+            format!("{root}/animationsetdatasinglefile/{project}")
+        };
+
         if let Some(set) = place.set {
             let animations: Vec<String> = pairs.iter().map(|pair| pair.animation.clone()).collect();
-            let text = sets.with_files(&project, set, code, actor.folder, &animations)?;
+            let mark = |lines: &str| syntax.marked(code, lines);
+            let text = sets.with_files(&project, set, actor.folder, &animations, mark)?;
             files.insert(format!("{folder}/{set}.txt"), text.into_bytes());
             continue;
         }
+
         let mut names = Vec::new();
         for pair in pairs {
             for &role in roles(actor, pair) {
                 let event = pair.event_of(role);
                 let set = anim_sets::new_set(&event, actor.folder, &pair.animation);
-                files.insert(format!("{folder}/{code}${event}.txt"), set.into_bytes());
+                let prefix = if is_nemx { String::new() } else { format!("{code}$") };
+                files.insert(format!("{folder}/{prefix}{event}.txt"), set.into_bytes());
                 names.push(event);
             }
         }
-        files.insert(format!("{folder}/$header$.txt"), sets.header(&project, code, &names)?.into_bytes());
+        if !is_nemx {
+            files.insert(format!("{folder}/$header$.txt"), sets.header(&project, code, &names)?.into_bytes());
+        }
     }
     Ok(())
 }
@@ -673,11 +790,11 @@ pub fn pandora_mod(info: &ModInfo<'_>, additions: &[Addition], game: &Game) -> R
     );
     files.insert(format!("{root}/info.xml"), info_xml.into_bytes());
 
-    let mut names = Names { code, next: 0 };
+    let mut names = Names { syntax: Syntax::Pandora, code, next: 0 };
     let mut first_state = info.first_state_id;
     for (actor, additions) in by_actor(additions) {
         let templates = game.templates(actor)?;
-        let edits = edits_of(actor, templates, &additions, &mut names, &mut first_state, Syntax::Pandora)?;
+        let edits = edits_of(actor, templates, &additions, &mut names, &mut first_state)?;
 
         let mut patch = String::from("<patch>\n");
         let mut append = |path: String, body: String| {
@@ -741,8 +858,10 @@ mod tests {
     #[test]
     fn folders_of_the_patched_files() {
         let troll = &crate::actors::TROLL;
-        assert_eq!(Syntax::Nemesis.folder_of(troll, troll.master), "trollbehavior");
-        assert_eq!(Syntax::Ext.folder_of(troll, "characters/troll.hkx"), "meshes/actors/troll/characters/troll.bin");
+        assert_eq!(Syntax::Nemesis.place_of(troll, troll.master), "trollbehavior");
+        assert_eq!(Syntax::Ext.place_of(troll, "characters/troll.hkx"), "meshes/actors/troll/characters/troll.bin");
+        let place = "meshes/actors/troll/behaviors/trollbehavior.nemx";
+        assert_eq!(Syntax::Nemx.place_of(troll, troll.master), place);
         assert!(Syntax::Ext.can_patch_characters(troll) && !Syntax::Pandora.can_patch_characters(troll));
     }
 
@@ -765,7 +884,7 @@ mod tests {
             sends: Vec::new(),
         };
         let transition = Transition {
-            event: event_id("pa_MyHug"),
+            event: Syntax::Nemesis.event_id("pa_MyHug"),
             to_state_id: 0,
             effect: "#0111".to_owned(),
             global: true,
@@ -773,7 +892,7 @@ mod tests {
         };
         let xml = |wildcard| {
             let mut edits = Edits::default();
-            let mut names = Names { code: "mymod", next: 0 };
+            let mut names = Names { syntax: Syntax::Nemesis, code: "mymod", next: 0 };
             pair_state(&mut edits, &CHARACTER, &pair, PairRole::First, 7, wildcard, &mut names);
             edits.objects.into_iter().map(|(_, xml)| xml).collect::<String>()
         };

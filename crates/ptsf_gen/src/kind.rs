@@ -444,7 +444,7 @@ const FORWARD: Body = Body { lean: 20.0, forward: 15.0, ..STILL };
 #[must_use]
 pub const fn strike_arms(format: Format) -> &'static [Aim] {
     match format {
-        Format::Fnis => &[RIGHT_FORWARD],
+        Format::Fnis | Format::Nemx => &[RIGHT_FORWARD],
         Format::Nemesis | Format::NemesisExt => &[LEFT_FORWARD],
         Format::PandoraPatch | Format::PandoraNemesis => &[RIGHT_FORWARD, LEFT_FORWARD],
     }

@@ -51,6 +51,7 @@ installed game is found by itself; else give its folder with `--skyrim`.
 | `nemesis` | Nemesis, Pandora, d-merge | new animations of most creatures; what only FNIS has |
 | `pandora_nemesis` | Pandora, d-merge | the same |
 | `nemesis_ext` | d-merge | what only FNIS has |
+| `nemx` | the rewritten Nemesis (2.0) | `motion` of an animation of the game; what only FNIS has |
 | `pandora` | Pandora | animations of two actors, `motion`; what only FNIS has |
 
 `pandora_nemesis` has only the animation data in Pandora's syntax. The animation sets are in that of Nemesis: Pandora's own
@@ -79,6 +80,7 @@ It is made for these versions; others may give other results:
 |---|---|
 | FNIS | Behavior SE 7.6 |
 | Nemesis | v0.84-beta |
+| New Nemesis: the rewrite, with `Nemesis_Engine.exe` | 2.0.0, built 2026-12-25 |
 | Pandora | preview-dd1fc50 |
 | d-merge | later than v3.0.0-beta.1: some FNIS tests (`fu`, `fuo`, `ch`, ...) need fixes that this version does not have |
 
@@ -90,9 +92,11 @@ that reads them can read, and what stops one of them is an option of its own in 
 | Pandora Nemesis syntax | Nemesis (ERR 2004) |
 | FNIS RD in degrees (`RD 1.25 90`) | Nemesis (ERR 1088) |
 | Creature pa and km | FNIS |
+| FNIS chair (`ch`) | New Nemesis (`Invalid xml structure`) |
+| FNIS Flyer (a sequence with `MD` and `RD`) | New Nemesis (`Animation order not found`) |
 
 `FNIS options` (`fu` with `-AV`, `-h`, `-st` or a lifting `MD`, and `pa` with `AnimObject/2`) is an option of its own too:
-it was not tried with Nemesis. Pandora does not know `-AV`, and takes `AnimObject/2` as a name.
+it was not tried with Nemesis v0.84. Pandora does not know `-AV`, and takes `AnimObject/2` as a name.
 
 What Nemesis (v0.84-beta) does not do, so that these tests are NG with it:
 
@@ -102,6 +106,22 @@ What Nemesis (v0.84-beta) does not do, so that these tests are NG with it:
 - `$eventID[...]$` of a patch in `0_master/#0725` or `#0789`, the wildcards of the pairs of the game. As it has templates
   for them, it leaves the text, which becomes the event 0, `FootLeft`. So `nemesis_mod` does not patch these two: each pair
   has the wildcard in a state machine of its own.
+
+The new Nemesis reads other patches than v0.84: those of the part New Nemesis (`nemesis_engine/mods/<code>`, `.nemx`), which no
+other patcher reads. It needs templates of the behaviors (`meshes/**.nemx`), and stops with `Malformed hkVector4` at those
+that have `-nan(ind)` in them. What it does not do, so that these tests are NG with it:
+
+- FNIS `b`, `s`, `so`, `o` and all that is made of them (`md`, `rd`, `t`, `sub`, `k`, `bsa`): it registers the animations and
+  writes the motion, but says nothing about `behavior_template.nemx`, which its templates for the states are for and which is
+  not there. So there are no events and no states.
+- FNIS `s`: not registered either. The template has its `#0029.nemx` in `behaviors/characters` instead of `characters`. A
+  sequence with `MD` or `RD` needs the number of the animation, and stops it.
+- FNIS `ch`: one of the line numbers of its template (`mt_behavior/#0085.nemx`) is too small by 1.
+- FNIS `pa`, `km`: no animation set. It looks for `animationdatasinglefile` twice, never for the folder with the sets.
+- FNIS `fuo`: the object stays in the hand at the end. In the options: `-st`, a lifting `MD`, and `AnimObject/2`.
+- FNIS `AnimVar`, and lists of creatures. Its alternate animations have variables of other names (`Nemesis_AA...`).
+- New Nemesis patches: of the sets of the game, only the first that is changed gets its new animations, and all later ones are
+  left out. Here that is the one of `DraugrSkeletonProject`; the draugr of the test is of the other project, and is right.
 
 What Pandora (preview-dd1fc50) does not do, so that these tests are NG with it:
 
@@ -116,7 +136,7 @@ What Pandora (preview-dd1fc50) does not do, so that these tests are NG with it:
 
 | You have | Call | Result |
 |---|---|---|
-| `Vec<Addition>`: an animation for one actor (`Play`) or for two (`Pair`) | `nemesis::nemesis_mod` | a Nemesis patch, one in Pandora's variant of its syntax, or one of d-merge (`Nemesis_EngineExt`), which can patch all creatures |
+| `Vec<Addition>`: an animation for one actor (`Play`) or for two (`Pair`) | `nemesis::nemesis_mod` | a Nemesis patch, one in Pandora's variant of its syntax, or one of d-merge (`Nemesis_EngineExt`) or of the rewritten Nemesis (`.nemx`), which can patch all creatures |
 | the same `Vec<Addition>` (`Play` only) | `nemesis::pandora_mod` | a Pandora patch |
 | `Vec<fnis::Entry>`: the lines of an FNIS list | `fnis::fnis_mod` | the list and its behavior |
 

@@ -7,8 +7,10 @@
 //!   |    |    |     character (male) (female) troll draugr ...   Pandora patch
 //!   |    |    |     character (male) (female) troll draugr ...   Nemesis Ext
 //!   |    |    |     character (male) (female) troll draugr ...   Pandora Nemesis syntax
+//!   |    |    |     character (male) (female) troll draugr ...   New Nemesis
 //!   |    |    |     character (male) (female) troll draugr ...   Nemesis
 //!   |    |    |     pa, km of humans, of a human and a draugr         Pandora Nemesis syntax pairs (activate)
+//!   |    |    |     pa, km of humans, of a human and a draugr         New Nemesis pairs (activate)
 //!   |    |    |     pa, km of humans, of a human and a draugr         Nemesis pairs (activate)
 //!   |    |    |     pa, km of a human and a creature of the DLCs      FNIS pairs, DLC creatures (activate)
 //!   |    |    |     pa, km of a human and an animal, a machine        FNIS pairs, animals (activate)
@@ -217,7 +219,7 @@ struct RowKind {
 const FNIS_OF_ALL: [Kind; 4] = [Kind::B, Kind::S, Kind::Md, Kind::Rd];
 
 /// The rows, from the player on. Each case is in one of them.
-const ROWS: [RowKind; 13] = [
+const ROWS: [RowKind; 15] = [
     RowKind {
         tag: "Fnis",
         name: "FNIS",
@@ -281,6 +283,14 @@ const ROWS: [RowKind; 13] = [
         has: |case| is_pair_of(case, Format::Nemesis),
     },
     RowKind {
+        tag: "PairsNmx",
+        name: "New Nemesis pairs (activate)",
+        repeats: false,
+        choices: &[],
+        default_tests: 1,
+        has: |case| is_pair_of(case, Format::Nemx),
+    },
+    RowKind {
         tag: "PairsPns",
         name: "Pandora Nemesis syntax pairs (activate)",
         repeats: false,
@@ -295,6 +305,14 @@ const ROWS: [RowKind; 13] = [
         choices: &[],
         default_tests: 1,
         has: |case| case.broken.is_none() && case.format == Format::Nemesis && !case.kind.is_paired(),
+    },
+    RowKind {
+        tag: "Nmx",
+        name: "New Nemesis",
+        repeats: true,
+        choices: &[],
+        default_tests: 1,
+        has: |case| case.broken.is_none() && case.format == Format::Nemx && !case.kind.is_paired(),
     },
     RowKind {
         tag: "Pns",

@@ -99,11 +99,8 @@ pub fn nemesis_object(object: &str) -> String {
     out
 }
 
-/// `object` with `lines` added at the end of the array `field`, between the markers of a Nemesis mod.
-///
-/// # Errors
-/// The object has no such array.
-pub fn nemesis_append(object: &str, field: &str, code: &str, lines: &str) -> Result<String, String> {
+/// Where the closing tag of the array `field` starts, in bytes: elements added there are its last ones.
+fn end_of_array(object: &str, field: &str) -> Result<usize, String> {
     let open = format!("<hkparam name=\"{field}\" numelements=");
     let start = object.find(&open).ok_or_else(|| format!("no array `{field}`"))?;
     // The closing tag is on its own line after the elements, as deep as the opening one. The structs of
@@ -111,19 +108,38 @@ pub fn nemesis_append(object: &str, field: &str, code: &str, lines: &str) -> Res
     let close = format!("\n{}</hkparam>", &object[start_of_line(object, start)..start]);
     let found = object[start..].find(&close).ok_or_else(|| format!("`{field}` is not closed"))?;
     // After the newline.
-    let (before, after) = object.split_at(start.saturating_add(found).saturating_add(1));
-    let mut out = String::with_capacity(object.len().saturating_add(lines.len()).saturating_add(64));
-    out.push_str(before);
-    out.push_str("<!-- MOD_CODE ~");
-    out.push_str(code);
-    out.push_str("~ OPEN -->\n");
-    out.push_str(lines);
-    if !lines.ends_with('\n') {
-        out.push('\n');
-    }
-    out.push_str("<!-- CLOSE -->\n");
-    out.push_str(after);
-    Ok(out)
+    Ok(start.saturating_add(found).saturating_add(1))
+}
+
+/// `object` with `block` (new elements between the markers of a mod) at the end of the array `field`.
+///
+/// # Errors
+/// The object has no such array.
+pub fn nemesis_append(object: &str, field: &str, block: &str) -> Result<String, String> {
+    let (before, after) = object.split_at(end_of_array(object, field)?);
+    Ok([before, block, after].concat())
+}
+
+/// The same edit as [`nemesis_append`] for the rewritten Nemesis, which needs only the place of it:
+///
+/// ```text
+/// <hkobject name="#0106" class="hkbBehaviorGraphStringData" signature="0xc713064e">
+/// <!-- GOTO ^1219^ -->          the line of the object that `block` comes after. That with `<hkobject` is 1
+/// block
+/// <!-- GOTOEND -->
+/// ```
+///
+/// The lines are those of the templates (`.nemx`) of that Nemesis: as [`nemesis_object`] has them, but an empty array
+/// is closed on a line of its own, and the newline in a string is one (the troll has an event with it).
+///
+/// # Errors
+/// The object has no such array.
+pub fn nemx_append(object: &str, field: &str, block: &str) -> Result<String, String> {
+    let before = &object[..end_of_array(object, field)?];
+    let more_lines = ["numelements=\"0\"></hkparam>", "&#10;"].map(|text| before.matches(text).count());
+    let line = more_lines.into_iter().fold(before.lines().count(), usize::saturating_add);
+    let opening = object.lines().next().unwrap_or_default();
+    Ok(format!("{opening}\n<!-- GOTO ^{line}^ -->\n{block}<!-- GOTOEND -->\n"))
 }
 
 #[cfg(test)]
@@ -147,9 +163,16 @@ mod tests {
 \t\t\t\t</hkobject>
 \t\t\t</hkparam>
 \t\t</hkobject>";
-        let patched = nemesis_append(object, "eventInfos", "mymod", "new\n").unwrap();
-        let expected = "\t\t\t\t</hkobject>\n<!-- MOD_CODE ~mymod~ OPEN -->\nnew\n<!-- CLOSE -->\n\t\t\t</hkparam>\n\t\t</hkobject>";
-        assert!(patched.ends_with(expected), "{patched}");
+        let patched = nemesis_append(object, "eventInfos", "new\n").unwrap();
+        assert!(patched.ends_with("\t\t\t\t</hkobject>\nnew\n\t\t\t</hkparam>\n\t\t</hkobject>"), "{patched}");
+
+        let opening = object.lines().next().unwrap();
+        let patched = nemx_append(object, "eventInfos", "new\n").unwrap();
+        assert_eq!(patched, format!("{opening}\n<!-- GOTO ^5^ -->\nnew\n<!-- GOTOEND -->\n"));
+
+        let after_empty = "\n\t\t\t<hkparam name=\"wordVariables\" numelements=\"0\"></hkparam>\n";
+        let patched = nemx_append(&object.replacen('\n', after_empty, 1), "eventInfos", "new\n").unwrap();
+        assert!(patched.contains("GOTO ^7^"), "{patched}");
     }
 
     #[test]
@@ -158,9 +181,7 @@ mod tests {
         assert!(!object.contains("SERIALIZE_IGNORED"));
         assert!(object.contains("\t\t\t\t#0001\n\t\t\t\t#0002\n\t\t\t\t#0003\n"));
 
-        let patched = nemesis_append(&object, "states", "mymod", "\t\t\t\t#mymod$0").unwrap();
-        let expected =
-            "\t\t\t\t#0003\n<!-- MOD_CODE ~mymod~ OPEN -->\n\t\t\t\t#mymod$0\n<!-- CLOSE -->\n\t\t\t</hkparam>";
-        assert!(patched.contains(expected), "{patched}");
+        let patched = nemesis_append(&object, "states", "\t\t\t\t#mymod$0\n").unwrap();
+        assert!(patched.contains("\t\t\t\t#0003\n\t\t\t\t#mymod$0\n\t\t\t</hkparam>"), "{patched}");
     }
 }

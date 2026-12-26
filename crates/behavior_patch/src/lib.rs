@@ -2,7 +2,8 @@
 //!
 //! ```text
 //! what is added                       written by             as
-//! Vec<Addition> { Play, Pair } ─┬──>  nemesis::nemesis_mod   Nemesis_Engine/mod/<code>/  (also Pandora's syntax)
+//! Vec<Addition> { Play, Pair } ─┬──>  nemesis::nemesis_mod   Nemesis_Engine/mod/<code>/  (also Pandora's syntax,
+//!                               │                            and the rewritten Nemesis: nemesis_engine/mods/<code>/)
 //!                               └──>  nemesis::pandora_mod   Pandora_Engine/mod/<code>/
 //! Vec<fnis::Entry>  ────────────────> fnis::fnis_mod         FNIS_<namespace>_List.txt, and its behavior
 //!

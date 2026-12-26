@@ -22,6 +22,8 @@ pub enum Format {
     PandoraNemesis,
     /// `Nemesis_EngineExt`, which can patch all creatures. Read by d-merge
     NemesisExt,
+    /// `nemesis_engine/mods`, which can patch all creatures. Read by the rewritten Nemesis (2.0) only
+    Nemx,
 }
 
 impl Format {
@@ -33,6 +35,7 @@ impl Format {
             Self::Pandora => "pandora",
             Self::PandoraNemesis => "pandora_nemesis",
             Self::NemesisExt => "nemesis_ext",
+            Self::Nemx => "nemx",
         }
     }
 }

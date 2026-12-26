@@ -10,8 +10,10 @@
 //! dist/fnis      FNIS lists, behaviors and animations
 //! dist/fnis_options  an FNIS list with options that few mods use: a patcher may not know them
 //! dist/fnis_rd_z an FNIS list with the angles of `RD` in degrees: Nemesis stops at it
+//! dist/fnis_ch   an FNIS list with a chair (`ch`): the rewritten Nemesis stops at it
 //! dist/fnis_flyer  an FNIS list with the namespace and events of FNIS Flyer: it takes the place of that mod's
 //! dist/nemesis   Nemesis patches and animations
+//! dist/nemx      patches of the rewritten Nemesis, and animations
 //! dist/pandora   Pandora patches and animations
 //! dist/pns       Nemesis patches with Pandora syntax, and animations
 //! dist/broken    cases broken on purpose
@@ -69,6 +71,7 @@ fn part_of(case: &Case) -> &'static str {
         (Some(_), _) => "broken",
         (None, Format::Fnis) if case.anim_folder() == "PTSFCP" => "creature_paired",
         (None, Format::Fnis) if case.kind == Kind::RdZ => "fnis_rd_z",
+        (None, Format::Fnis) if case.kind == Kind::Ch => "fnis_ch",
         (None, Format::Fnis) if case.kind.is_with_option() => "fnis_options",
         // The files have the paths of those of the real mod: only for who does not have it.
         (None, Format::Fnis) if case.kind.is_flyer() => "fnis_flyer",
@@ -77,6 +80,7 @@ fn part_of(case: &Case) -> &'static str {
         (None, Format::PandoraPatch) => "pandora",
         (None, Format::PandoraNemesis) => "pns",
         (None, Format::NemesisExt) => "nemesis_ext",
+        (None, Format::Nemx) => "nemx",
     }
 }
 
@@ -296,11 +300,12 @@ fn first_state_id(code: &str) -> i32 {
         "ptsfp" => 0x5054_1000,
         "ptsfs" => 0x5054_2000,
         "ptsfe" => 0x5054_4000,
+        "ptsfr" => 0x5054_5000,
         _ => 0x5054_3000, // ptsfx
     }
 }
 
-/// Nemesis, Pandora, and Pandora Nemesis syntax: one mod code for each, and one for the broken ones.
+/// The formats but FNIS: one mod code for each, and one for the broken ones.
 fn add_patches(files: &GameFiles, cases: &[Case], parts: &mut Parts) -> Result<(), String> {
     let mut groups: BTreeMap<&str, Vec<Case>> = BTreeMap::new();
     for case in cases.iter().filter(|case| case.format != Format::Fnis) {
@@ -319,6 +324,7 @@ fn add_patches(files: &GameFiles, cases: &[Case], parts: &mut Parts) -> Result<(
             Format::PandoraPatch => nemesis::pandora_mod(&info, &additions, &game)?,
             Format::PandoraNemesis => nemesis::nemesis_mod(&info, &additions, &game, Syntax::Pandora)?,
             Format::NemesisExt => nemesis::nemesis_mod(&info, &additions, &game, Syntax::Ext)?,
+            Format::Nemx => nemesis::nemesis_mod(&info, &additions, &game, Syntax::Nemx)?,
             _ => nemesis::nemesis_mod(&info, &additions, &game, Syntax::Nemesis)?,
         };
         parts.entry(part_of(first).to_owned()).or_default().extend(files);
@@ -438,7 +444,7 @@ mod tests {
 
     #[test]
     fn the_states_of_the_mod_codes_have_ids_of_their_own() {
-        let mut ids = ["ptsfn", "ptsfp", "ptsfs", "ptsfe", "ptsfx"].map(first_state_id);
+        let mut ids = ["ptsfn", "ptsfp", "ptsfs", "ptsfe", "ptsfr", "ptsfx"].map(first_state_id);
         ids.sort_unstable();
         // More than the cases of any code.
         assert!(ids.windows(2).all(|pair| pair[1] - pair[0] >= 0x1000));

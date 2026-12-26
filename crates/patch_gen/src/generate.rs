@@ -213,6 +213,12 @@ impl Generator {
             check(!is_pair, &in_format("a Pandora patch cannot have animations of two actors"));
             check(item.motion.is_none(), &in_format("`motion`: a Pandora patch cannot have it"));
         }
+        if format == Format::Nemx {
+            check(
+                item.motion.is_none() || item.register,
+                &in_format("`motion`: an animation of the game has one already, of the same number"),
+            );
+        }
         for name in &item.actors {
             let actor = match self.actor(name) {
                 Ok(actor) => actor,
@@ -351,6 +357,7 @@ impl Generator {
             Format::Pandora => nemesis::pandora_mod(&info, &additions, &game),
             Format::PandoraNemesis => nemesis::nemesis_mod(&info, &additions, &game, Syntax::Pandora),
             Format::NemesisExt => nemesis::nemesis_mod(&info, &additions, &game, Syntax::Ext),
+            Format::Nemx => nemesis::nemesis_mod(&info, &additions, &game, Syntax::Nemx),
             Format::Nemesis | Format::Fnis => nemesis::nemesis_mod(&info, &additions, &game, Syntax::Nemesis),
         }
     }
@@ -532,6 +539,8 @@ mod tests {
         assert!(error.contains("FNIS plays only files in `Animations`"), "{error}");
         let motion = r#"{ "event": "A", "file": "a.hkx", "motion": { "turns": [{ "time": 2, "degrees": 9 }, { "time": 1, "degrees": 0 }] } }"#;
         assert!(error_of(r#"["fnis"]"#, motion).contains("must be later"));
+        let motion = r#"{ "event": "A", "path": "Animations\\Eat.hkx", "register": false, "duration": 1, "motion": { "turns": [] } }"#;
+        assert!(error_of(r#"["nemx"]"#, motion).contains("has one already"));
         // Unless the animation is not for this format.
         let json = r#"{ "type": "paired", "event": "A", "file": "a.hkx", "duration": 1, "formats": ["fnis"] }"#;
         assert_eq!(error_of(r#"["fnis", "pandora"]"#, json), "");
@@ -556,17 +565,20 @@ mod tests {
         if GameFiles::find(None).is_err() {
             return;
         }
-        let json = r#"{ "name": "A", "code": "mymod", "formats": ["nemesis", "pandora"], "animations": [{
+        let json = r#"{ "name": "A", "code": "mymod", "formats": ["nemesis", "pandora", "nemx"], "animations": [{
             "event": "Eat", "path": "Animations\\Eat.hkx", "duration": 2, "object": "AnimObjectBread",
             "sends": [{ "event": "AnimObjDraw", "time": 1, "payload": "AnimObjectGoblet" }, { "event": "EatDone", "time": 1.5 }]
         }] }"#;
-        for (format, objects) in [(Format::Nemesis, "0_master/"), (Format::Pandora, "0_master.xml")] {
+        let nemx = "nemesis_engine/mods/mymod/meshes/actors/character/behaviors/0_master.nemx";
+        for (format, objects, unequip) in [
+            (Format::Nemesis, "0_master/", "$eventID[AnimObjectUnequip]$"),
+            (Format::Pandora, "0_master.xml", "$eventID[AnimObjectUnequip]$"),
+            (Format::Nemx, nemx, "$@EventID[AnimObjectUnequip]$"),
+        ] {
             let files = read(json).unwrap().output(format, None).unwrap().files;
             let master = files.iter().filter(|(path, _)| path.contains(objects));
             let text: String = master.map(|(_, bytes)| String::from_utf8_lossy(bytes)).collect();
-            for part in
-                [">AnimObjectBread<", ">AnimObjectGoblet<", ">Animations\\Eat.hkx<", "$eventID[AnimObjectUnequip]$"]
-            {
+            for part in [">AnimObjectBread<", ">AnimObjectGoblet<", ">Animations\\Eat.hkx<", unequip] {
                 assert!(text.contains(part), "{part} in {format:?}");
             }
         }

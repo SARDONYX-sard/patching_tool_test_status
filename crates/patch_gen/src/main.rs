@@ -44,7 +44,7 @@ const GENERATE_HELP: &str = r#"Keys of the JSON file:
   code             4 to 6 letters or digits: the folder of the patch, and in its ids
   namespace        the folder in `animations`, and the name of the FNIS files [default: code]
   first_state_id   the ids of new states count up from it [default: made from code]
-  formats          fnis, nemesis, pandora, pandora_nemesis, nemesis_ext
+  formats          fnis, nemesis, pandora, pandora_nemesis, nemesis_ext, nemx
   source           a folder with the animation files, to copy them into the mod. A file in
                    `<source>/<actor>/` is used before one in `<source>/`
   animations       see below

@@ -29,10 +29,13 @@ pub enum Format {
     PandoraNemesis,
     /// `Nemesis_EngineExt/mod/<code>/`, which only d-merge reads: it can patch all character files
     NemesisExt,
+    /// `nemesis_engine/mods/<code>/`, which only the rewritten Nemesis reads: it can patch all character files
+    Nemx,
 }
 
 impl Format {
-    pub const ALL: [Self; 5] = [Self::Fnis, Self::Nemesis, Self::PandoraPatch, Self::PandoraNemesis, Self::NemesisExt];
+    pub const ALL: [Self; 6] =
+        [Self::Fnis, Self::Nemesis, Self::PandoraPatch, Self::PandoraNemesis, Self::NemesisExt, Self::Nemx];
 
     /// In event names, e.g. `PTSF_Nem_b`.
     #[must_use]
@@ -43,6 +46,7 @@ impl Format {
             Self::PandoraPatch => "Pan",
             Self::PandoraNemesis => "Pns",
             Self::NemesisExt => "Ext",
+            Self::Nemx => "Nmx",
         }
     }
 
@@ -55,6 +59,7 @@ impl Format {
             Self::PandoraPatch => "Pandora patch",
             Self::PandoraNemesis => "Pandora Nemesis syntax",
             Self::NemesisExt => "Nemesis Ext",
+            Self::Nemx => "New Nemesis",
         }
     }
 
@@ -67,6 +72,7 @@ impl Format {
             Self::PandoraPatch => "ptsfp",
             Self::PandoraNemesis => "ptsfs",
             Self::NemesisExt => "ptsfe",
+            Self::Nemx => "ptsfr",
         }
     }
 
@@ -79,6 +85,7 @@ impl Format {
             Self::PandoraPatch => "both arms up",
             Self::PandoraNemesis => "both arms forward, moves forward and back",
             Self::NemesisExt => "left arm forward, moves forward and back",
+            Self::Nemx => "right arm forward, moves forward and back",
         }
     }
 }
@@ -230,6 +237,8 @@ impl Case {
             (Format::Fnis, _) if self.kind.is_with_option() => "PTSFOP".to_owned(),
             // Nemesis stops at it, so it is a mod of its own.
             (Format::Fnis, _) if self.kind == Kind::RdZ => "PTSFRZ".to_owned(),
+            // As at this, the rewritten one.
+            (Format::Fnis, _) if self.kind == Kind::Ch => "PTSFCH".to_owned(),
             (Format::Fnis, _) if self.kind.is_flyer() => flyer::NAMESPACE.to_owned(),
             (Format::Fnis, _) => "PTSF".to_owned(),
             (format, _) => format!("PTSF{}", format.tag()),
@@ -312,9 +321,8 @@ impl Case {
     #[must_use]
     pub fn motion_data(&self) -> Option<Motion> {
         let mut motion = match self.format {
-            Format::Nemesis | Format::PandoraNemesis | Format::NemesisExt if self.kind == Kind::B => {
-                Kind::Md.motion_data()
-            }
+            Format::Fnis | Format::PandoraPatch => self.kind.motion_data(),
+            _ if self.kind == Kind::B => Kind::Md.motion_data(),
             _ => self.kind.motion_data(),
         }?;
         // To the end of the clip.
@@ -467,6 +475,7 @@ const fn arms(format: Format) -> &'static [Aim] {
         Format::PandoraPatch => &[RIGHT_UP, LEFT_UP],
         Format::PandoraNemesis => &[RIGHT_FORWARD, LEFT_FORWARD],
         Format::NemesisExt => &[LEFT_FORWARD],
+        Format::Nemx => &[RIGHT_FORWARD],
     }
 }
 
@@ -504,6 +513,7 @@ macro_rules! arms_named {
                 Format::PandoraPatch => &[RIGHT_UP, LEFT_UP],
                 Format::PandoraNemesis => &[RIGHT_FORWARD, LEFT_FORWARD],
                 Format::NemesisExt => &[LEFT_FORWARD],
+                Format::Nemx => &[RIGHT_FORWARD],
             }
         }
     };
@@ -512,12 +522,13 @@ macro_rules! arms_named {
 /// The motions of the neck, for animals: the head up, to the left, to the right, down.
 ///
 /// The arms of the formats are told apart in the same way: FNIS up, Nemesis left, Pandora patch right,
-/// Pandora Nemesis syntax down, Nemesis Ext up and left.
+/// Pandora Nemesis syntax down, Nemesis Ext up and left, New Nemesis up and right.
 macro_rules! neck {
     ($name:ident, $neck:expr, $head:expr) => {
         const fn $name(format: Format) -> &'static [Aim] {
             const UP: Aim = aim($neck, $head, [0.0, 0.4, 1.0]);
             const UP_LEFT: Aim = aim($neck, $head, [-1.0, 0.3, 1.0]);
+            const UP_RIGHT: Aim = aim($neck, $head, [1.0, 0.3, 1.0]);
             const LEFT: Aim = aim($neck, $head, [-1.0, 0.6, 0.2]);
             const RIGHT: Aim = aim($neck, $head, [1.0, 0.6, 0.2]);
             const DOWN: Aim = aim($neck, $head, [0.0, 0.5, -1.0]);
@@ -527,6 +538,7 @@ macro_rules! neck {
                 Format::PandoraPatch => &[RIGHT],
                 Format::PandoraNemesis => &[DOWN],
                 Format::NemesisExt => &[UP_LEFT],
+                Format::Nemx => &[UP_RIGHT],
             }
         }
     };
@@ -612,8 +624,8 @@ pub static PAIR_CREATURES: [&Species; 10] = [
 ];
 
 /// The formats of Nemesis with `pa` and `km` too, of the species that Nemesis knows: an animation must be in the
-/// character files of both actors.
-const NEMESIS_PAIRS: [Format; 2] = [Format::Nemesis, Format::PandoraNemesis];
+/// character files of both actors. (The rewritten one could patch the others too: the draugr is there for them.)
+const NEMESIS_PAIRS: [Format; 3] = [Format::Nemesis, Format::PandoraNemesis, Format::Nemx];
 
 /// The cases of a species: `b` of each format, the other kinds of FNIS, `pa` and `km` of Nemesis, then the broken ones.
 #[must_use]

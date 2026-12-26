@@ -15,9 +15,17 @@
 //! animationsetdatasinglefile/<project>/<code>$<set>.txt   a new set
 //! animationsetdatasinglefile/<project>/<set>.txt          a set of the game, the new files between the markers
 //! ```
+//!
+//! The rewritten Nemesis takes each file for a set of that name, and adds the new names itself:
+//!
+//! ```text
+//! meshes/animationsetdatasinglefile/<project>.txt/<set>.txt   a new set, or one of the game as above
+//! ```
+//!
+//! It has a bug: after the first set of the game that a mod changes, it leaves out all other sets that mods have.
 use std::collections::HashMap;
 
-use crate::GameFiles;
+use crate::{GameFiles, Syntax};
 
 /// A project: the names of its sets, and the text of each.
 type Project = (Vec<String>, Vec<String>);
@@ -114,12 +122,13 @@ impl AnimSets {
     pub fn header(&self, project: &str, code: &str, new: &[String]) -> Result<String, String> {
         let (names, _) = self.project(project)?;
         let new: Vec<String> = new.iter().map(|name| format!("{name}.txt")).collect();
-        Ok(format!("{}\n{}\n{}", names.len(), names.join("\n"), marked(code, &new)))
+        let new = Syntax::Nemesis.marked(code, &new.join("\n"));
+        Ok(format!("{}\n{}\n{new}", names.len(), names.join("\n")))
     }
 
     /// A set of the game with the files of `animations` (e.g. `Animations\MyMod\x.hkx`) of `folder` added.
     ///
-    /// The number of files stays that of the game: patchers count them.
+    /// The number of files stays that of the game: patchers count them. `mark` puts lines between the markers of the mod.
     ///
     /// # Errors
     /// There is no such set.
@@ -127,26 +136,22 @@ impl AnimSets {
         &self,
         project: &str,
         set: &str,
-        code: &str,
         folder: &str,
         animations: &[String],
+        mark: impl Fn(&str) -> String,
     ) -> Result<String, String> {
         let (names, sets) = self.project(project)?;
         let file_name = format!("{set}.txt");
         let found = names.iter().zip(sets).find(|(name, _)| name.eq_ignore_ascii_case(&file_name));
         let (_, text) = found.ok_or_else(|| format!("{project} has no set {set}"))?;
         let new: Vec<String> = animations.iter().flat_map(|animation| file(folder, animation)).collect();
-        Ok(format!("{text}{}", marked(code, &new)))
+        Ok(format!("{text}{}", mark(&new.join("\n"))))
     }
 
     fn project(&self, project: &str) -> Result<&Project, String> {
         let key = format!("{}.txt", project.replace('~', "\\"));
         self.0.get(&key).ok_or_else(|| format!("no animation sets of {key}"))
     }
-}
-
-fn marked(code: &str, lines: &[String]) -> String {
-    format!("<!-- MOD_CODE ~{code}~ OPEN -->\n{}\n<!-- CLOSE -->\n", lines.join("\n"))
 }
 
 /// A new set: one animation, for one event.
@@ -187,7 +192,8 @@ mod tests {
         let sets = AnimSets::parse(FILE).unwrap();
         let header = sets.header("AData~A", "mymod", &["Z".to_owned()]).unwrap();
         assert_eq!(header, "2\nX.txt\nY.txt\n<!-- MOD_CODE ~mymod~ OPEN -->\nZ.txt\n<!-- CLOSE -->\n");
-        let set = sets.with_files("AData~A", "X", "mymod", "actors/a", &["Animations\\M\\m.hkx".to_owned()]).unwrap();
+        let mark = |lines: &str| Syntax::Nemesis.marked("mymod", lines);
+        let set = sets.with_files("AData~A", "X", "actors/a", &["Animations\\M\\m.hkx".to_owned()], mark).unwrap();
         assert!(set.starts_with("V3\n0\n0\n1\nattack\n0\n1\nclip\n1\n1\n2\n3\n<!-- MOD_CODE ~mymod~ OPEN -->\n"));
         assert!(set.ends_with("\n7891816\n<!-- CLOSE -->\n"));
         assert!(sets.header("BData~B", "mymod", &[]).is_err());

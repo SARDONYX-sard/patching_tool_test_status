@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! step 1  the language of the test cell      English | one of `locales`  (which plugin)
-//! step 2  the patcher that will be run      d-merge | Nemesis | Pandora | FNIS     (sets the flag `patcher`)
+//! step 2  the patcher that will be run      d-merge | Nemesis | New Nemesis | Pandora | FNIS   (sets the flag `patcher`)
 //! step 3  the formats to test               any of the parts; what the patcher cannot read is marked:
 //!         - Pandora Nemesis syntax with Nemesis: not usable (Nemesis stops at it, ERR 2004)
 //!         - a format the patcher does not read: "could be usable" (installed, it shows NG in game)
@@ -21,7 +21,7 @@ struct Part {
     folder: &'static str,
     name: &'static str,
     description: &'static str,
-    /// The patchers that read it: `dmerge`, `nemesis`, `pandora`, `fnis`.
+    /// The patchers that read it: `dmerge`, `nemesis`, `nemx` (the rewritten Nemesis), `pandora`, `fnis`.
     read_by: &'static [&'static str],
     /// Patchers that it breaks: nothing of the others is patched then.
     breaks: &'static [&'static str],
@@ -30,7 +30,7 @@ struct Part {
 }
 
 /// `(flag, name with the version, description)`. The versions that the tests are made for: others may differ.
-const PATCHERS: [(&str, &str, &str); 4] = [
+const PATCHERS: [(&str, &str, &str); 5] = [
     (
         "dmerge",
         "d-merge (later than v3.0.0-beta.1)",
@@ -42,6 +42,11 @@ const PATCHERS: [(&str, &str, &str); 4] = [
         "Reads Nemesis patches and FNIS lists of humans. Of these, pa, MD and RD are NG: it adds no animation set for pa, and the motion of MD and RD does not reach the clips. Stops at the Pandora syntax (ERR 2004) and at RD lines with degrees (ERR 1088).",
     ),
     (
+        "nemx",
+        "New Nemesis (2.0, the rewrite)",
+        "Reads only its own .nemx patches, and FNIS lists of humans. Of these, only ofa, fu and fuo can play: b, s, so and o have no state in the game's behavior, pa and km no animation set. Stops at ch, and at a sequence with MD or RD (FNIS Flyer).",
+    ),
+    (
         "pandora",
         "Pandora (preview-dd1fc50)",
         "Reads FNIS lists (not their MD and RD lines: the actors play, but do not move or turn), Nemesis patches, their Pandora syntax, and Pandora patches. Both parts, Nemesis and Pandora Nemesis syntax, can be installed, but pa and km are NG in one of them then. That is a bug of Pandora: if several Nemesis patches add animation sets ($header$.txt), it keeps only those of the last one.",
@@ -49,20 +54,28 @@ const PATCHERS: [(&str, &str, &str); 4] = [
     ("fnis", "FNIS (Behavior SE 7.6)", "Reads FNIS lists only."),
 ];
 
-const PARTS: [Part; 11] = [
+const PARTS: [Part; 13] = [
     Part {
         folder: "fnis",
         name: "FNIS",
-        description: "FNIS lists of all kinds (b, s, so, o, ofa, fu, fuo, ch, pa, km, AnimVar, the MD and RD lines, and alternate animations) for humans; b, s, MD and RD for creatures. Most animations raise the right arm, or the head. With d-merge, the alternate animations need Open Animation Replacer and Dyn FNIS AA Functions.",
-        read_by: &["dmerge", "nemesis", "pandora", "fnis"],
+        description: "FNIS lists of all kinds (b, s, so, o, ofa, fu, fuo, pa, km, AnimVar, the MD and RD lines, and alternate animations) for humans; b, s, MD and RD for creatures. Most animations raise the right arm, or the head. With d-merge, the alternate animations need Open Animation Replacer and Dyn FNIS AA Functions.",
+        read_by: &["dmerge", "nemesis", "nemx", "pandora", "fnis"],
         breaks: &[],
+        recommended: true,
+    },
+    Part {
+        folder: "fnis_ch",
+        name: "FNIS chair (ch)",
+        description: "An FNIS list with ch: animations of an actor who sits on a chair of the game, eats and moves its arms. The new Nemesis stops at it (invalid XML structure), and patches nothing then.",
+        read_by: &["dmerge", "nemesis", "pandora", "fnis"],
+        breaks: &["nemx"],
         recommended: true,
     },
     Part {
         folder: "fnis_options",
         name: "FNIS options",
-        description: "An FNIS list with options that few mods use: fu with -AV (a variable that is on while the actor sits), -h (the head follows you) and -st (the object stays), fu whose MD lifts the actor, and pa with an object for each actor (/2). Not tried with Nemesis. Pandora ignores -AV and the MD lines.",
-        read_by: &["dmerge", "pandora", "fnis"],
+        description: "An FNIS list with options that few mods use: fu with -AV (a variable that is on while the actor sits), -h (the head follows you) and -st (the object stays), fu whose MD lifts the actor, and pa with an object for each actor (/2). Not tried with Nemesis v0.84. The new Nemesis does -AV and -h. Pandora ignores -AV and the MD lines.",
+        read_by: &["dmerge", "nemx", "pandora", "fnis"],
         breaks: &[],
         recommended: true,
     },
@@ -77,9 +90,9 @@ const PARTS: [Part; 11] = [
     Part {
         folder: "fnis_flyer",
         name: "FNIS Flyer",
-        description: "An FNIS list with the namespace and events of FNIS Flyer, and MD and RD lines: the actor must move and turn, or that mod cannot fly. Do not install it together with the real FNIS Flyer: its list and behavior have the same paths, so one of the two takes the place of the other.",
+        description: "An FNIS list with the namespace and events of FNIS Flyer, and MD and RD lines: the actor must move and turn, or that mod cannot fly. Do not install it together with the real FNIS Flyer: its list and behavior have the same paths, so one of the two takes the place of the other. The new Nemesis stops at it (animation order not found), and patches nothing then.",
         read_by: &["dmerge", "nemesis", "fnis"],
-        breaks: &[],
+        breaks: &["nemx"],
         recommended: false,
     },
     Part {
@@ -87,6 +100,14 @@ const PARTS: [Part; 11] = [
         name: "Nemesis",
         description: "A Nemesis patch (code ptsfn): the left arm goes up, and the animation data moves the actor forward and back. Also pa and km of two humans, and of a human and a draugr.",
         read_by: &["dmerge", "nemesis", "pandora"],
+        breaks: &[],
+        recommended: true,
+    },
+    Part {
+        folder: "nemx",
+        name: "New Nemesis (.nemx)",
+        description: "A patch of the rewritten Nemesis (nemesis_engine/mods, code ptsfr), where each behavior is one file at its path, so that creatures get animations of their own too: the right arm forward, and the actor moves forward and back. Also pa and km of two humans, and of a human and a draugr. Only the new Nemesis reads it.",
+        read_by: &["nemx"],
         breaks: &[],
         recommended: true,
     },
@@ -308,10 +329,14 @@ mod tests {
     #[test]
     fn the_parts_for_all_patchers_break_none() {
         for part in PARTS.iter().filter(|part| part.recommended && part.breaks.is_empty()) {
-            assert!(!matches!(part.folder, "pns" | "fnis_rd_z" | "creature_paired"), "{}", part.folder);
+            assert!(
+                !matches!(part.folder, "pns" | "fnis_rd_z" | "fnis_ch" | "fnis_flyer" | "creature_paired"),
+                "{}",
+                part.folder
+            );
         }
         let config = module_config(&[Locale::english()]);
-        for name in ["Pandora Nemesis syntax", "FNIS RD in degrees"] {
+        for name in ["Pandora Nemesis syntax", "FNIS RD in degrees", "FNIS chair (ch)", "FNIS Flyer"] {
             let part = config.split(&format!("<plugin name=\"{name}\">")).nth(1).unwrap();
             let part = part.split("</plugin>").next().unwrap();
             assert!(part.contains("NotUsable"), "{name}");

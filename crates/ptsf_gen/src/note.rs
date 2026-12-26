@@ -28,10 +28,11 @@ fn syntax(case: &Case) -> String {
         return lines.join("\n");
     }
     let files = case.species.files;
-    let (engine, code) = match case.format {
-        Format::PandoraPatch => ("Pandora_Engine", case.format.code()),
-        Format::NemesisExt => ("Nemesis_EngineExt", case.format.code()),
-        _ => ("Nemesis_Engine", if case.broken.is_some() { "ptsfx" } else { case.format.code() }),
+    let (mods, code) = match case.format {
+        Format::PandoraPatch => ("Pandora_Engine/mod", case.format.code()),
+        Format::NemesisExt => ("Nemesis_EngineExt/mod", case.format.code()),
+        Format::Nemx => ("nemesis_engine/mods", case.format.code()),
+        _ => ("Nemesis_Engine/mod", if case.broken.is_some() { "ptsfx" } else { case.format.code() }),
     };
     let machine = match (case.kind, files.pairs) {
         (Kind::Km, Some(place)) => place.kill_moves,
@@ -40,7 +41,7 @@ fn syntax(case: &Case) -> String {
     };
     let event = case.start_event();
     let event = if case.kind.is_paired() { format!("pa_{event} / {event}") } else { event };
-    format!("{engine}/mod/{code}\nstate in {machine}, wildcard on {event}\nclip sends {}", case.done_event())
+    format!("{mods}/{code}\nstate in {machine}, wildcard on {event}\nclip sends {}", case.done_event())
 }
 
 /// If the mod of a list has its `FNIS_<namespace>_Behavior.hkx`, as all mods for FNIS do, Nemesis takes it as it is.
@@ -155,6 +156,7 @@ fn of_format(case: &Case) -> Vec<&'static str> {
     const FNIS_WAY_BACK: &str =
         "FNIS makes returnToDefault global in this creature. Without: OK once, NG if the same test is played again.";
     const LAST_SETS_ONLY: &str = "NG with Pandora, if the pairs of Nemesis and of Pandora Nemesis syntax are both installed? A bug of Pandora: of all patches that add animation sets ($header$.txt), only the last one keeps them.";
+    const ONLY_NEMX: &str = "A .nemx patch: only the rewritten Nemesis (2.0) reads it.";
     let has_way_back = case.species.files.return_state.is_some() && !case.kind.is_paired();
     match case.format {
         Format::Fnis if case.is_creature_pair() => vec!["Lines of creatures for pa and km: only d-merge reads them."],
@@ -175,6 +177,8 @@ fn of_format(case: &Case) -> Vec<&'static str> {
         }
         Format::NemesisExt if has_way_back => vec!["Only d-merge reads it.", WAY_BACK],
         Format::NemesisExt => vec!["Only d-merge reads it."],
+        Format::Nemx if has_way_back => vec![ONLY_NEMX, WAY_BACK],
+        Format::Nemx => vec![ONLY_NEMX],
         Format::Nemesis | Format::PandoraPatch if has_way_back => vec![WAY_BACK],
         Format::Fnis | Format::Nemesis | Format::PandoraPatch => vec![],
     }
