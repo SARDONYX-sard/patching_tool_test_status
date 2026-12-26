@@ -44,7 +44,7 @@ const PATCHERS: [(&str, &str, &str); 5] = [
     (
         "nemx",
         "New Nemesis (2.0, the rewrite, with fixes: see the README)",
-        "Reads only its own .nemx patches, and FNIS lists of humans. Of these, AnimVar is NG, and an MD of fu does not lift the actor. The published 2.0.0 does not have the fixes: b, s, so, o, pa and km are NG with it. It stops at ch and at a sequence with MD or RD, which the part FNIS has, and patches nothing then.",
+        "Reads only its own .nemx patches, and FNIS lists of humans. The published 2.0.0 does not have the fixes: b, s, so, o, pa and km are NG with it. It stops at ch and at a sequence with MD or RD, which the part FNIS has, and patches nothing then.",
     ),
     (
         "pandora",
@@ -74,7 +74,7 @@ const PARTS: [Part; 12] = [
     Part {
         folder: "fnis_options",
         name: "FNIS options",
-        description: "An FNIS list with options that few mods use: fu with -AV (a variable that is on while the actor sits), -h (the head follows you) and -st (the object stays), fu whose MD lifts the actor, and pa with an object for each actor (/2). Not tried with Nemesis v0.84. The new Nemesis does not lift the actor. Pandora ignores -AV and the MD lines.",
+        description: "An FNIS list with options that few mods use: fu with -AV (a variable that is on while the actor sits), -h (the head follows you) and -st (the object stays), fu whose MD lifts the actor, and pa with an object for each actor (/2). Not tried with Nemesis v0.84. Pandora ignores -AV and the MD lines.",
         read_by: &["dmerge", "nemx", "pandora", "fnis"],
         breaks: &[],
         recommended: true,

@@ -107,15 +107,11 @@ What Nemesis (v0.84-beta) does not do, so that these tests are NG with it:
 
 The new Nemesis reads other patches than v0.84: those of the part New Nemesis (`nemesis_engine/mods/<code>`, `.nemx`), which no
 other patcher reads. The tests are for a version with fixes, not for the published 2.0.0: build the branch `complete-rewrite` of
-[this fork](https://github.com/SARDONYX-forks/Project-New-Reign---Nemesis-Main), from `69f71ae5` on. Install all of its package: also
+[this fork](https://github.com/SARDONYX-forks/Project-New-Reign---Nemesis-Main), from `5c7b4bf2` on. Install all of its package: also
 `meshes/actors/character/behaviors/behavior_template.nemx` and `scripts/FNIS_aa.pex` are new. 2.0.0 patches
 nothing at all here: it stops at `ch`, and at a sequence with `MD` or `RD`, which the part `fnis` has.
 
-What it does not do with the fixes, so that these tests are NG with it:
-
-- Lists of creatures. Their animations are only in the part New Nemesis.
-- FNIS `AnimVar`.
-- FNIS `fu` with an `MD` that lifts the actor, in the options.
+With the fixes, only the lists of creatures are NG with it. Their animations are in the part New Nemesis.
 
 The scripts of the alternate animations are `FNIS_aa.pex` of its package, and `FNIS_aa2.pex` that it writes. FNIS and
 Dyn FNIS AA Functions have files of the same names: let those of the new Nemesis win.
