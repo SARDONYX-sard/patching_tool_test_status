@@ -69,25 +69,7 @@ fn of_kind(case: &Case) -> Vec<&'static str> {
             vec!["Nemesis cannot add animations to this creature: the state plays one of the game."]
         }
         Kind::B => vec![],
-        Kind::Md => {
-            vec![
-                "MD is in animationdatasinglefile, found by the NAME OF THE CLIP: namespace_file, not the event.",
-                NOT_NEMESIS,
-                NOT_PANDORA,
-            ]
-        }
-        Kind::Rd => {
-            vec![
-                "RD is in the same data as MD. Without bAnimationDriven in the state, the actor does not turn.",
-                NOT_NEMESIS,
-                NOT_PANDORA,
-            ]
-        }
-        Kind::RdZ => vec![
-            "RD with one number, degrees around the vertical axis. FNIS and d-merge read it.",
-            NOT_PANDORA,
-            "Nemesis stops at it (ERR 1088): it wants the 4 numbers of a quaternion, as the test rd has them.",
-        ],
+        Kind::Md | Kind::Rd | Kind::RdZ | Kind::MdRd | Kind::SMdRd => of_motion(case.kind),
         Kind::S | Kind::So => vec!["Each step ends into the next one: the done event is sent by the last."],
         Kind::O if is_fnis => vec!["Entering the state sends AnimObjLoad and AnimObjDraw, with the object as payload."],
         Kind::O => vec![
@@ -141,12 +123,36 @@ fn of_kind(case: &Case) -> Vec<&'static str> {
         Kind::AnimVar => vec![
             "The behavior of the mod has the variable; d-merge adds it to 0_master too. Scripts read it with GetAnimationVariableInt.",
         ],
-        Kind::FlyerB | Kind::FlyerS => vec![
-            "MD and RD are found by the NAME OF THE CLIP, FNISFlyer_file. If the arm moves but the actor stays, the patcher wrote another name, and FNIS Flyer cannot fly. So with Pandora, which does not read them.",
-        ],
         Kind::Aa => vec![
             "Each time you activate it, the next idle: two slots, then that of the game. They are played if the variable FNISaa_mtidle has their number.",
         ],
+    }
+}
+
+/// The kinds whose test is the motion of the animation data.
+fn of_motion(kind: Kind) -> Vec<&'static str> {
+    match kind {
+        Kind::Md => vec![
+            "MD is in animationdatasinglefile, found by the NAME OF THE CLIP: namespace_file, not the event.",
+            NOT_NEMESIS,
+            NOT_PANDORA,
+        ],
+        Kind::Rd => vec![
+            "RD is in the same data as MD. Without bAnimationDriven in the state, the actor does not turn.",
+            NOT_NEMESIS,
+            NOT_PANDORA,
+        ],
+        Kind::RdZ => vec![
+            "RD with one number, degrees around the vertical axis. FNIS, d-merge and the new Nemesis read it.",
+            NOT_PANDORA,
+            "Nemesis stops at it (ERR 1088): it wants the 4 numbers of a quaternion, as the test rd has them.",
+        ],
+        // Six lines of the list leave no room for the reasons, which md and rd have.
+        Kind::MdRd => vec!["Moves and turns at the same time. As md and rd, NG with Nemesis and Pandora."],
+        Kind::SMdRd => {
+            vec!["Each step has a motion of its own: both must move. As md and rd, NG with Nemesis and Pandora."]
+        }
+        _ => vec![],
     }
 }
 
@@ -160,7 +166,7 @@ fn of_format(case: &Case) -> Vec<&'static str> {
     let has_way_back = case.species.files.return_state.is_some() && !case.kind.is_paired();
     match case.format {
         Format::Fnis if case.is_creature_pair() => vec!["Lines of creatures for pa and km: only d-merge reads them."],
-        Format::Fnis if case.kind.is_flyer() || matches!(case.kind.test(), Test::Variable | Test::Alternate) => vec![],
+        Format::Fnis if matches!(case.kind.test(), Test::Variable | Test::Alternate) => vec![],
         Format::Fnis if matches!(case.kind, Kind::Pa | Kind::PaO) => {
             vec!["NG with Nemesis: it adds the animations of km to an animation set, but not those of pa."]
         }

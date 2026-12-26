@@ -10,8 +10,7 @@
 //! dist/fnis      FNIS lists, behaviors and animations
 //! dist/fnis_options  an FNIS list with options that few mods use: a patcher may not know them
 //! dist/fnis_rd_z an FNIS list with the angles of `RD` in degrees: Nemesis stops at it
-//! dist/fnis_ch   an FNIS list with a chair (`ch`): the rewritten Nemesis stops at it
-//! dist/fnis_flyer  an FNIS list with the namespace and events of FNIS Flyer: it takes the place of that mod's
+//! dist/fnis_ch   an FNIS list with a chair (`ch`): the rewritten Nemesis stops at it without fixes
 //! dist/nemesis   Nemesis patches and animations
 //! dist/nemx      patches of the rewritten Nemesis, and animations
 //! dist/pandora   Pandora patches and animations
@@ -73,8 +72,6 @@ fn part_of(case: &Case) -> &'static str {
         (None, Format::Fnis) if case.kind == Kind::RdZ => "fnis_rd_z",
         (None, Format::Fnis) if case.kind == Kind::Ch => "fnis_ch",
         (None, Format::Fnis) if case.kind.is_with_option() => "fnis_options",
-        // The files have the paths of those of the real mod: only for who does not have it.
-        (None, Format::Fnis) if case.kind.is_flyer() => "fnis_flyer",
         (None, Format::Fnis) => "fnis",
         (None, Format::Nemesis) => "nemesis",
         (None, Format::PandoraPatch) => "pandora",

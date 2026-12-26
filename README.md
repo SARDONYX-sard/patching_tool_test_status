@@ -93,7 +93,6 @@ that reads them can read, and what stops one of them is an option of its own in 
 | FNIS RD in degrees (`RD 1.25 90`) | Nemesis (ERR 1088) |
 | Creature pa and km | FNIS |
 | FNIS chair (`ch`) | New Nemesis (`Invalid xml structure`) |
-| FNIS Flyer (a sequence with `MD` and `RD`) | New Nemesis (`Animation order not found`) |
 
 `FNIS options` (`fu` with `-AV`, `-h`, `-st` or a lifting `MD`, and `pa` with `AnimObject/2`) is an option of its own too:
 it was not tried with Nemesis v0.84. Pandora does not know `-AV`, and takes `AnimObject/2` as a name.

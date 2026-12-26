@@ -5,6 +5,8 @@
 //! b        1      yes                     -                           event
 //! md, rd   1      yes (as b)              animation data              event: moves / turns, and back again
 //! rd_z     1      yes (as b)              animation data              event: the same as rd, but the angles in degrees
+//! md_rd    1      yes (as b)              animation data              event: moves and turns at the same time
+//! s_md_rd  2      yes (a sequence)        animation data              event of the first: each step moves and turns
 //! s, so    2      yes (a sequence)        -                           event of the first
 //! o        1      yes (with AnimObject)   -                           event
 //! t        1      yes (as b)              -                           event; all its triggers must come in order
@@ -21,8 +23,6 @@
 //! pa, km   1 (2 actors)  -                0_master (creatures: theirs) an Idle with a second actor as target
 //! pa_o     1 (2 actors)  -                0_master                    as pa; each actor has an object of its own
 //! AnimVar  0      yes (a variable)        0_master (only d-merge)     its value read by the script
-//! flyer_b, 1, 2   yes (as b, s)           animation data              event: those of FNIS Flyer, in its namespace; moves and
-//! flyer_s                                                             turns
 //! AA       2      -                       animations for OAR, or      the variable of the group set by the script: the
 //!                                         clips; variables            idle of the game, each slot, and again
 //! ```
@@ -43,6 +43,12 @@ pub enum Kind {
     Rd,
     /// [`Self::Rd`] with `RD <time> <degrees>`. Nemesis stops at it.
     RdZ,
+    /// `b` that moves and turns at the same time.
+    MdRd,
+    /// `s` whose steps all move and turn, each with a motion of its own in the animation data.
+    ///
+    /// A mod may do all its moves with these: FNIS Flyer flies by a long `s` of this kind.
+    SMdRd,
     S,
     So,
     O,
@@ -73,10 +79,6 @@ pub enum Kind {
     AnimVar,
     /// Alternate animations (`AAprefix`, `AAset`): others in the place of the standing idle.
     Aa,
-    /// `b` with the namespace and the event of the `b` of FNIS Flyer: see [`flyer`].
-    FlyerB,
-    /// `s` with the namespace and events of the sequence of FNIS Flyer: see [`flyer`].
-    FlyerS,
 }
 
 /// How the script tells that a case worked.
@@ -117,19 +119,6 @@ pub const SEATED: &str = "PTSF_FnisSeated";
 /// The variable of the game that FNIS switches off if a furniture lifts the actor.
 pub const FOOT_IK: &str = "bHumanoidFootIKEnable";
 
-/// The namespace and events of the mod FNIS Flyer, as its list has them. Nothing else of that mod is used.
-///
-/// That mod moves the actor with `MD` and `RD`. The game finds them by the name of the clip, `FNISFlyer_<file>`: a
-/// patcher that writes the event, or the file alone, into the animation data plays its animations, but nobody flies.
-/// So these always have both lines, in each step.
-pub mod flyer {
-    pub const NAMESPACE: &str = "FNISFlyer";
-    /// Its only `b`.
-    pub const BASIC: &str = "FNISfl_Exit2";
-    /// The first and the last of its only `s`.
-    pub const SEQUENCE: [&str; 2] = ["FNISfl_Start", "FNISfl_Exit"];
-}
-
 /// The alternate animations of `AA`: slots of the group `_mtidle`, the idle of standing humans.
 pub mod alternate {
     /// Three letters, in front of the file names.
@@ -150,6 +139,8 @@ impl Kind {
         Self::Md,
         Self::Rd,
         Self::RdZ,
+        Self::MdRd,
+        Self::SMdRd,
         Self::S,
         Self::So,
         Self::O,
@@ -170,8 +161,6 @@ impl Kind {
         Self::Km,
         Self::AnimVar,
         Self::Aa,
-        Self::FlyerB,
-        Self::FlyerS,
     ];
 
     /// As in the list: `b`, `so`, `AnimVar`. `md` and `rd` are lines after a `b`: see [`Self::motion_data`].
@@ -182,6 +171,8 @@ impl Kind {
             Self::Md => "md",
             Self::Rd => "rd",
             Self::RdZ => "rd_z",
+            Self::MdRd => "md_rd",
+            Self::SMdRd => "s_md_rd",
             Self::S => "s",
             Self::So => "so",
             Self::O => "o",
@@ -202,8 +193,6 @@ impl Kind {
             Self::Km => "km",
             Self::AnimVar => "AnimVar",
             Self::Aa => "AA",
-            Self::FlyerB => "flyer_b",
-            Self::FlyerS => "flyer_s",
         }
     }
 
@@ -211,16 +200,10 @@ impl Kind {
     #[must_use]
     pub const fn list_kind(self) -> Option<ListKind> {
         Some(match self {
-            Self::B
-            | Self::Md
-            | Self::Rd
-            | Self::RdZ
-            | Self::T
-            | Self::Sub
-            | Self::Known
-            | Self::Bsa
-            | Self::FlyerB => ListKind::Basic,
-            Self::S | Self::FlyerS => ListKind::Sequence,
+            Self::B | Self::Md | Self::Rd | Self::RdZ | Self::MdRd | Self::T | Self::Sub | Self::Known | Self::Bsa => {
+                ListKind::Basic
+            }
+            Self::S | Self::SMdRd => ListKind::Sequence,
             Self::So => ListKind::SequenceObject,
             Self::O => ListKind::Object,
             Self::Ofa => ListKind::OffsetArm,
@@ -276,7 +259,7 @@ impl Kind {
         }
     }
 
-    /// `MD` and `RD`, always both, as in the list of FNIS Flyer. Both back to the start, so that the actor can repeat
+    /// `MD` and `RD`, always both. Both back to the start, so that the actor can repeat
     /// it, and before the clip ends: the state is left 0.05 seconds earlier, and what is left of the motion would add
     /// up each time.
     #[must_use]
@@ -293,7 +276,7 @@ impl Kind {
             Self::FuLift => {
                 Some(Motion { moves: vec![(1.5, [0.0, 0.0, 2.0]), (3.0, [0.0; 3])], turns: vec![(3.0, 0.0)] })
             }
-            Self::FlyerB | Self::FlyerS => Some(Motion {
+            Self::MdRd | Self::SMdRd => Some(Motion {
                 moves: vec![(1.25, [0.0, 60.0, 0.0]), (2.5, [0.0; 3]), STAY],
                 turns: vec![(1.25, 90.0), (2.5, 0.0), (3.0, 0.0)],
             }),
@@ -309,6 +292,7 @@ impl Kind {
             | Self::Md
             | Self::Rd
             | Self::RdZ
+            | Self::MdRd
             | Self::O
             | Self::T
             | Self::Sub
@@ -317,9 +301,8 @@ impl Kind {
             | Self::Ofa
             | Self::Pa
             | Self::PaO
-            | Self::Km
-            | Self::FlyerB => 1,
-            Self::S | Self::So | Self::FlyerS => 2,
+            | Self::Km => 1,
+            Self::S | Self::So | Self::SMdRd => 2,
             Self::Aa => alternate::SLOTS.len(),
             Self::Fu | Self::Fuo | Self::FuAv | Self::FuH | Self::FuSt | Self::FuLift => 3,
             Self::Ch => 4,
@@ -347,12 +330,6 @@ impl Kind {
         !matches!(self, Self::Ofa | Self::Ch | Self::AnimVar | Self::Aa)
     }
 
-    /// Has it the namespace of FNIS Flyer?
-    #[must_use]
-    pub const fn is_flyer(self) -> bool {
-        matches!(self, Self::FlyerB | Self::FlyerS)
-    }
-
     /// `fu`, `fuo`: sits down, sits, gets up.
     #[must_use]
     pub const fn is_furniture(self) -> bool {
@@ -376,11 +353,11 @@ impl Kind {
         match self {
             Self::B | Self::Bsa => "right arm up",
             Self::Known => KNOWN.motion,
-            Self::FlyerB => "right arm up, moves forward and back, and turns by 90 degrees and back",
+            Self::MdRd => "right arm up, moves forward and back, and turns by 90 degrees and back",
             Self::Md | Self::Sub => "right arm up, moves forward and back",
             Self::Rd | Self::RdZ => "right arm up, turns by 90 degrees and back",
             Self::S | Self::So => "right arm forward, then up",
-            Self::FlyerS => "right arm forward, then up; each time moves forward and back, and turns and back",
+            Self::SMdRd => "right arm forward, then up; each time moves forward and back, and turns and back",
             Self::O => "right arm forward, with a dagger",
             Self::T => "right arm up, with the sound of a hammer",
             Self::Ofa => "right arm forward (offset arm)",
@@ -426,7 +403,7 @@ const LEFT_SIDE: Aim = aim(L_ARM, [-1.0, 0.0, 0.0]);
 #[must_use]
 pub const fn arms(kind: Kind, step: usize) -> &'static [Aim] {
     match (kind, step) {
-        (Kind::S | Kind::So | Kind::FlyerS, 0) | (Kind::O | Kind::Ofa, _) => &[RIGHT_FORWARD],
+        (Kind::S | Kind::So | Kind::SMdRd, 0) | (Kind::O | Kind::Ofa, _) => &[RIGHT_FORWARD],
         _ => &[RIGHT_UP],
     }
 }

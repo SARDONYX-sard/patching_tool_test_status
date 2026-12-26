@@ -54,7 +54,7 @@ const PATCHERS: [(&str, &str, &str); 5] = [
     ("fnis", "FNIS (Behavior SE 7.6)", "Reads FNIS lists only."),
 ];
 
-const PARTS: [Part; 13] = [
+const PARTS: [Part; 12] = [
     Part {
         folder: "fnis",
         name: "FNIS",
@@ -86,14 +86,6 @@ const PARTS: [Part; 13] = [
         read_by: &["dmerge", "fnis"],
         breaks: &["nemesis"],
         recommended: true,
-    },
-    Part {
-        folder: "fnis_flyer",
-        name: "FNIS Flyer",
-        description: "An FNIS list with the namespace and events of FNIS Flyer, and MD and RD lines: the actor must move and turn, or that mod cannot fly. Do not install it together with the real FNIS Flyer: its list and behavior have the same paths, so one of the two takes the place of the other. The new Nemesis stops at it (animation order not found), and patches nothing then.",
-        read_by: &["dmerge", "nemesis", "fnis"],
-        breaks: &["nemx"],
-        recommended: false,
     },
     Part {
         folder: "nemesis",
@@ -330,13 +322,13 @@ mod tests {
     fn the_parts_for_all_patchers_break_none() {
         for part in PARTS.iter().filter(|part| part.recommended && part.breaks.is_empty()) {
             assert!(
-                !matches!(part.folder, "pns" | "fnis_rd_z" | "fnis_ch" | "fnis_flyer" | "creature_paired"),
+                !matches!(part.folder, "pns" | "fnis_rd_z" | "fnis_ch" | "creature_paired"),
                 "{}",
                 part.folder
             );
         }
         let config = module_config(&[Locale::english()]);
-        for name in ["Pandora Nemesis syntax", "FNIS RD in degrees", "FNIS chair (ch)", "FNIS Flyer"] {
+        for name in ["Pandora Nemesis syntax", "FNIS RD in degrees", "FNIS chair (ch)"] {
             let part = config.split(&format!("<plugin name=\"{name}\">")).nth(1).unwrap();
             let part = part.split("</plugin>").next().unwrap();
             assert!(part.contains("NotUsable"), "{name}");
