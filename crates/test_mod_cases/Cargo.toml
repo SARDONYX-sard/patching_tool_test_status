@@ -1,0 +1,15 @@
+[package]
+name        = "test_mod_cases"
+description = "Shared test cases and verification table for Patching Tool Test Status"
+
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+behavior_patch = { workspace = true }
+localization   = { workspace = true }
+
+[lints]
+workspace = true

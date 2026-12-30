@@ -1,33 +1,3 @@
-//! Makes the mod Patching Tool Test Status from nothing but the files of the game of the user.
-//!
-//! It is the command `dist` of `patch_gen`, see [`Options`].
-//!
-//! Each part is a folder of `--out`, like a mod of Mod Organizer, and an option of the fomod:
-//!
-//! ```text
-//! dist/core      the scripts, and the plugin in the language of `--lang`
-//! dist/fnis      FNIS lists, behaviors and animations
-//! dist/fnis_options  an FNIS list with options that few mods use: a patcher may not know them
-//! dist/fnis_rd_z an FNIS list with the angles of `RD` in degrees: Nemesis stops at it
-//! dist/fnis_ch   an FNIS list with a chair (`ch`): the rewritten Nemesis stops at it without fixes
-//! dist/nemesis   Nemesis patches and animations
-//! dist/nemx      patches of the rewritten Nemesis, and animations
-//! dist/pandora   Pandora patches and animations
-//! dist/pns       Nemesis patches with Pandora syntax, and animations
-//! dist/broken    cases broken on purpose
-//! dist/broken_file  an FNIS list with a missing animation: a patcher may stop at it
-//! dist/creature_paired  `pa` and `km` of a human and a creature: the lines of the creatures, that only d-merge
-//!                reads, and those of the human
-//! dist/fomod     the installer: `dist` is the package
-//! ```
-mod fomod;
-mod kind;
-mod locale;
-mod note;
-mod papyrus;
-mod plugin;
-mod spec;
-
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -36,49 +6,17 @@ use std::{
 use behavior_patch::{
     Addition, Files, Game, GameFiles, ModInfo, Syntax, anim, fnis, game_files::installed_skyrim, hkx_io, nemesis,
 };
-use kind::Kind;
-use locale::Locale;
-use spec::{Broken, Case, Format, Species};
+use localization::Locale;
+
+use crate::{
+    all_cases, cases_table, fomod,
+    kind::{self, Kind},
+    papyrus, part_of, plugin,
+    spec::{self, Broken, Case, Format, Species},
+};
 
 /// The files of each part of the mod, by its folder.
 type Parts = BTreeMap<String, Files>;
-
-/// The species that are tested, and their FNIS kinds.
-fn all_cases() -> Vec<Case> {
-    let mut cases = spec::cases(&spec::CHARACTER, &Kind::ALL, true);
-    // The creatures with kill moves that d-merge can add to (its `creature_paired.rs`).
-    let with_kill_moves = |species: &Species| !matches!(species.files.name, "deer" | "skeever" | "chicken");
-    for species in std::iter::once(&spec::TROLL).chain(spec::MORE_CREATURES) {
-        let mut kinds = vec![Kind::B, Kind::S, Kind::Md, Kind::Rd];
-        if with_kill_moves(species) {
-            kinds.extend([Kind::Pa, Kind::Km]);
-        }
-        cases.extend(spec::cases(species, &kinds, false));
-    }
-    for species in spec::PAIR_CREATURES {
-        cases.extend([Kind::Pa, Kind::Km].map(|kind| Case { species, format: Format::Fnis, kind, broken: None }));
-    }
-    cases
-}
-
-/// The part of the mod that a case is in.
-fn part_of(case: &Case) -> &'static str {
-    match (case.broken, case.format) {
-        // A patcher may stop at it (d-merge does): it must not keep the other cases from being patched.
-        (Some(Broken::NoFile), _) => "broken_file",
-        (Some(_), _) => "broken",
-        (None, Format::Fnis) if case.anim_folder() == "PTSFCP" => "creature_paired",
-        (None, Format::Fnis) if case.kind == Kind::RdZ => "fnis_rd_z",
-        (None, Format::Fnis) if case.kind == Kind::Ch => "fnis_ch",
-        (None, Format::Fnis) if case.kind.is_with_option() => "fnis_options",
-        (None, Format::Fnis) => "fnis",
-        (None, Format::Nemesis) => "nemesis",
-        (None, Format::PandoraPatch) => "pandora",
-        (None, Format::PandoraNemesis) => "pns",
-        (None, Format::NemesisExt) => "nemesis_ext",
-        (None, Format::Nemx) => "nemx",
-    }
-}
 
 /// Where the files of the game are, and where the mod goes.
 #[derive(Debug, clap::Args)]
@@ -96,14 +34,6 @@ pub struct Options {
     #[arg(long, value_name = "DIR", default_value = "scripts")]
     scripts: PathBuf,
 
-    /// The language of the explanations in the game: `en-US`, or a file of `locales`, e.g. `ja-JP`
-    #[arg(short, long, value_name = "TAG", default_value = locale::ENGLISH)]
-    lang: String,
-
-    /// The folder `locales` of the repository: a file for each language but English
-    #[arg(long, value_name = "DIR", default_value = "locales")]
-    locales: PathBuf,
-
     /// Where the mod goes. The folders of its parts in it (`core`, `fnis`, ...) are replaced
     #[arg(short, long, value_name = "DIR", default_value = "dist")]
     out: PathBuf,
@@ -117,23 +47,19 @@ pub struct Options {
 ///
 /// # Errors
 /// A file of the game is missing, or a script does not compile.
-pub fn generate(options: &Options) -> Result<(), String> {
+pub fn generate(options: &Options, locale: &Locale) -> Result<(), String> {
     let out = &options.out;
     let skyrim = options.skyrim.clone().or_else(installed_skyrim);
     let skyrim = skyrim.ok_or("Skyrim Special Edition was not found: give its folder with --skyrim")?;
     let game = &GameFiles::open(options.vanilla.as_ref().unwrap_or(&skyrim))?;
 
     let cases = all_cases();
-    let locale = Locale::read(&options.locales, &options.lang)?;
     let mut parts = Parts::new();
     add_animations(game, &cases, &mut parts)?;
     add_fnis(&cases, &mut parts)?;
     add_patches(game, &cases, &mut parts)?;
-    add_core(&cases, options, &locale, &skyrim, &mut parts)?;
+    add_core(&cases, options, locale, &skyrim, &mut parts)?;
     parts.insert("fomod".to_owned(), fomod::files());
-    for problem in locale.problems() {
-        eprintln!("{problem}");
-    }
 
     for (part, files) in &parts {
         write_part(&out.join(part), files)?;
@@ -143,7 +69,7 @@ pub fn generate(options: &Options) -> Result<(), String> {
     let targets = pandora_targets(&cases);
     std::fs::write(out.join("pandora_targets.tsv"), targets)
         .map_err(|error| format!("pandora_targets.tsv: {error}"))?;
-    println!("{} cases in {}, written to {}", cases.len(), options.lang, out.display());
+    println!("{} cases in {}, written to {}", cases.len(), locale.name(), out.display());
     Ok(())
 }
 
@@ -276,7 +202,7 @@ fn add_fnis(cases: &[Case], parts: &mut Parts) -> Result<(), String> {
         }
     }
     for ((namespace, _), (species, group)) in groups {
-        let title = format!("{TITLE}: test animations of {namespace}. Written by ptsf_gen.");
+        let title = format!("{TITLE}: test animations of {namespace}. Written by test_mod_gen.");
         let entries: Vec<fnis::Entry> = group.iter().flat_map(Case::fnis_entries).collect();
         let files = fnis::fnis_mod(&namespace, &title, species.files, &entries)?;
         parts.entry(part_of(&group[0]).to_owned()).or_default().extend(files);
@@ -330,52 +256,6 @@ fn add_patches(files: &GameFiles, cases: &[Case], parts: &mut Parts) -> Result<(
         parts.entry(part_of(first).to_owned()).or_default().extend(files);
     }
     Ok(())
-}
-
-/// All cases, one in each line, for tools that check what a patcher made of them.
-fn cases_table(cases: &[Case]) -> String {
-    let header =
-        ["part", "species", "folder", "format", "broken", "kind", "start", "done", "clip", "animation", "motion"];
-    let mut out = header.join("\t");
-    out.push_str(
-        "\tnemesis_characters\tmaster\tcharacters\tanim_data\treturn\tstep_events\tstep_files\tdone_trigger\tobject\ttriggers\tobject_of_second\n",
-    );
-    for case in cases {
-        let row = [
-            part_of(case).to_owned(),
-            case.species.files.name.to_owned(),
-            case.species.files.folder.to_owned(),
-            case.format.tag().to_owned(),
-            case.broken.map_or("", Broken::tag).to_owned(),
-            case.kind.name().to_owned(),
-            case.start_event(),
-            case.done_event(),
-            case.clip_name(),
-            case.anim_game_path(),
-            case.motion_data().is_some().to_string(),
-            case.species.files.nemesis_knows_characters.to_string(),
-            case.species.files.master.to_owned(),
-            case.species.files.characters.join(";"),
-            case.species.files.anim_data.join(";"),
-            case.species.files.return_event.to_owned(),
-            // Of each line of the list
-            (0..case.kind.steps()).map(|step| case.step_event(step)).collect::<Vec<_>>().join(";"),
-            case.game_animation().map_or_else(
-                || {
-                    let path = |step| format!("Animations\\{}\\{}", case.anim_folder(), case.step_file(step));
-                    (0..case.kind.steps()).map(path).collect::<Vec<_>>().join(";")
-                },
-                |animation| format!("Animations\\{}", animation.path),
-            ),
-            case.kind.has_done_trigger().to_string(),
-            (0..case.kind.steps()).map(|step| case.kind.object(step).unwrap_or_default()).collect::<Vec<_>>().join(";"),
-            case.trigger_events().join(";"),
-            case.kind.object_of_second().unwrap_or_default().to_owned(),
-        ];
-        out.push_str(&row.join("\t"));
-        out.push('\n');
-    }
-    out
 }
 
 /// The behavior of the game that each patch file of Pandora is for: `<patch name>\t<path in meshes>`.

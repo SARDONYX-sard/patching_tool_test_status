@@ -158,15 +158,15 @@ fn escape(text: &str) -> String {
 #[must_use]
 pub fn files() -> Files {
     let mut files = Files::new();
-    let info = "<?xml version=\"1.0\" encoding=\"utf-8\"?>
+    let info = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>
 <fomod>
 \t<Name>Patching Tool Test Status</Name>
 \t<Author>Patching Tool Test Status</Author>
-\t<Version>0.1.0</Version>
+\t<Version>{}</Version>
 \t<Description>Tests of behavior patchers (FNIS, Nemesis, Pandora, d-merge) in the game: coc PTSFTestCell, and look: the actors play by themselves.</Description>
 </fomod>
-";
-    files.insert("info.xml".to_owned(), info.as_bytes().to_vec());
+", env!("CARGO_PKG_VERSION"));
+    files.insert("info.xml".to_owned(), info.into_bytes());
     files.insert("ModuleConfig.xml".to_owned(), module_config().into_bytes());
     files
 }

@@ -34,19 +34,42 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       # .rustfmt.toml has options that only nightly knows.
-      - run: rustup toolchain install nightly --profile minimal --component rustfmt
-      - run: cargo +nightly fmt --all --check
+      - uses: $/.github/actions/setup-rust
+        with:
+          toolchain: nightly
+          components: rustfmt
+      - run: cargo fmt --all --check
 
-  # The files of the game are not there: the tests that need them do nothing.
-  check:
-    name: Check
+  clippy:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
-        shell: bash
-      - uses: Swatinem/rust-cache@v2.9.3
-      - name: Clippy
-        run: cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
-      - name: Test
-        run: cargo test --workspace --all-features --locked
+      - uses: $/.github/actions/setup-rust
+        with:
+          components: clippy
+          cache_key: clippy
+      - run: cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
+
+  test:
+    name: Test (${{ matrix.edition }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edition: CLI
+            args: -p patch_gen --no-default-features
+          - edition: test_mod_gen
+            args: --workspace --all-features
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: $/.github/actions/setup-rust
+        with:
+          cache_key: ${{ matrix.edition }}
+      - uses: taiki-e/install-action@v2.91.3
+        with:
+          tool: nextest
+      - run: cargo nextest run --locked ${{ matrix.args }}
+      # nextest does not run doctests.
+      - if: matrix.edition == 'test_mod_gen'
+        run: cargo test --locked --workspace --all-features --doc

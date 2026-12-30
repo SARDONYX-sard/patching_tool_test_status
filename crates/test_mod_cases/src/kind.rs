@@ -31,6 +31,7 @@ use behavior_patch::{
     anim::{Aim, Body, Pose},
     fnis::{ListKind, StepOption},
 };
+use localization::Key;
 
 use crate::spec::{Format, GameAnimation, Species};
 
@@ -108,7 +109,7 @@ pub const FOOD: &str = "AnimObjectBread";
 pub const TANKARD: &str = "AnimObjectTankard";
 /// What `k` plays: every human has it, and no other test looks like it.
 pub const KNOWN: GameAnimation =
-    GameAnimation { path: "IdleWave.hkx", duration: 2.033_333, motion: "waves with a hand" };
+    GameAnimation { path: "IdleWave.hkx", duration: 2.033_333, motion: Key::TestModMotionWave };
 /// The events that `t` sends before the done event, and when. Then the sound, which the game knows by its name.
 pub const TRIGGERS: [(&str, f32); 2] = [("_t1", 0.5), ("_t2", 1.5)];
 pub const TRIGGER_SOUND: (&str, f32) = ("SoundPlay.NPCHumanBlacksmithHammer", 1.0);
@@ -121,6 +122,7 @@ pub const FOOT_IK: &str = "bHumanoidFootIKEnable";
 
 /// The alternate animations of `AA`: slots of the group `_mtidle`, the idle of standing humans.
 pub mod alternate {
+    use localization::Key;
     /// Three letters, in front of the file names.
     pub const PREFIX: &str = "pts";
     pub const GROUP: &str = "_mtidle";
@@ -129,8 +131,8 @@ pub mod alternate {
     /// The animation of the game that is replaced: the only one of the group.
     pub const REPLACES: &str = "mt_idle.hkx";
     /// What each slot shows.
-    pub const SLOTS: [&str; 2] = ["flaps both arms as a bird, and sways", "leans far back and spins, both arms up"];
-    pub const OF_GAME: &str = "the idle of the game";
+    pub const SLOTS: [Key; 2] = [Key::TestModMotionFlap, Key::TestModMotionSpin];
+    pub const OF_GAME: Key = Key::TestModMotionDefaultIdle;
 }
 
 impl Kind {
@@ -349,39 +351,29 @@ impl Kind {
 
     /// What it looks like, for the actor.
     #[must_use]
-    pub const fn motion(self) -> &'static str {
+    pub const fn motion(self) -> Key {
         match self {
-            Self::B | Self::Bsa => "right arm up",
+            Self::B | Self::Bsa => Key::TestModMotionRightArm,
             Self::Known => KNOWN.motion,
-            Self::MdRd => "right arm up, moves forward and back, and turns by 90 degrees and back",
-            Self::Md | Self::Sub => "right arm up, moves forward and back",
-            Self::Rd | Self::RdZ => "right arm up, turns by 90 degrees and back",
-            Self::S | Self::So => "right arm forward, then up",
-            Self::SMdRd => "right arm forward, then up; each time moves forward and back, and turns and back",
-            Self::O => "right arm forward, with a dagger",
-            Self::T => "right arm up, with the sound of a hammer",
-            Self::Ofa => "right arm forward (offset arm)",
-            Self::Fu => {
-                "sits down on the chair with empty hands, both arms up with a tankard, gets up with bread, empty hands"
-            }
-            Self::Fuo => {
-                "sits down on the chair with empty hands, both arms up with a tankard, gets up with it, empty hands"
-            }
-            Self::FuAv | Self::FuLift => "sits down on the chair, both arms up, gets up",
-            Self::FuH => {
-                "sits down on the chair; its head follows you as it sits there, but not as it sits down and gets up"
-            }
-            Self::FuSt => "sits down on the chair, gets up with bread, and still has it as it stands",
-            Self::Ch => {
-                "sitting on the chair, eats bread once; then in any order: eats twice, left arm up, both arms to the sides"
-            }
-            Self::Pa => "both turn once around themselves with raised arms, as in a dance",
-            Self::PaO => {
-                "both turn once around themselves with raised arms: the first with a dagger, the second with a tankard"
-            }
-            Self::Km => "the human strikes forward, the other falls over and stays down",
-            Self::AnimVar => "nothing: the variable is read",
-            Self::Aa => "stands as usual, then flaps both arms as a bird and sways, then leans far back and spins",
+            Self::MdRd => Key::TestModMotionMoveTurn,
+            Self::Md | Self::Sub => Key::TestModMotionMove,
+            Self::Rd | Self::RdZ => Key::TestModMotionTurn,
+            Self::S | Self::So => Key::TestModMotionSequence,
+            Self::SMdRd => Key::TestModMotionSequenceMotion,
+            Self::O => Key::TestModMotionDagger,
+            Self::T => Key::TestModMotionHammer,
+            Self::Ofa => Key::TestModMotionOffset,
+            Self::Fu => Key::TestModMotionFurniture,
+            Self::Fuo => Key::TestModMotionFurnitureObject,
+            Self::FuAv | Self::FuLift => Key::TestModMotionSeated,
+            Self::FuH => Key::TestModMotionHeadTracking,
+            Self::FuSt => Key::TestModMotionKeepObject,
+            Self::Ch => Key::TestModMotionChair,
+            Self::Pa => Key::TestModMotionPair,
+            Self::PaO => Key::TestModMotionPairObjects,
+            Self::Km => Key::TestModMotionKillMove,
+            Self::AnimVar => Key::TestModMotionVariable,
+            Self::Aa => Key::TestModMotionAlternate,
         }
     }
 }

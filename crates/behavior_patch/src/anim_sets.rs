@@ -103,7 +103,11 @@ impl AnimSets {
         Self::parse(&String::from_utf8_lossy(&text)).map_err(|error| format!("{name}: {error}"))
     }
 
-    fn parse(text: &str) -> Result<Self, String> {
+    /// Read a merged animationsetdatasinglefile.
+    ///
+    /// # Errors
+    /// The file has invalid counts or incomplete sets.
+    pub fn parse(text: &str) -> Result<Self, String> {
         let mut reader = Reader(text.lines());
         let projects = reader.list()?;
         let mut all = HashMap::with_capacity(projects.len());
@@ -113,6 +117,24 @@ impl AnimSets {
             all.insert(project, (names, sets));
         }
         Ok(Self(all))
+    }
+
+    /// Does the event's set contain the animation's three hashes? Creature sets may have no event.
+    #[must_use]
+    pub fn contains_animation(&self, project: &str, event: Option<&str>, folder: &str, animation: &str) -> bool {
+        let hashes = format!("\n{}\n", file(folder, animation).join("\n"));
+        let project = format!("{project}Data\\{project}.txt");
+        self.0.iter().any(|(name, (_, sets))| {
+            name.eq_ignore_ascii_case(&project)
+                && sets.iter().any(|set| {
+                    set.contains(&hashes)
+                        && event.is_none_or(|event| {
+                            let mut lines = set.lines().skip(1);
+                            let count = lines.next().and_then(|n| n.parse().ok()).unwrap_or_default();
+                            lines.take(count).any(|e| e.eq_ignore_ascii_case(event))
+                        })
+                })
+        })
     }
 
     /// `$header$.txt` of a project with new sets at the end. `project`: e.g. `DefaultMaleData~DefaultMale`.

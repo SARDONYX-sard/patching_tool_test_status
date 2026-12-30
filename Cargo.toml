@@ -10,7 +10,11 @@ version      = "0.1.0"
 
 [workspace.dependencies]
 behavior_patch = { path = "crates/behavior_patch" }
-ptsf_gen       = { path = "crates/ptsf_gen" }
+test_mod_cases = { path = "crates/test_mod_cases" }
+test_mod_gen   = { path = "crates/test_mod_gen" }
+roxmltree      = "0.21"
+schemars       = "1.2.3"
+localization   = { path = "crates/localization" }
 clap           = { version = "4.6.10", features = ["derive"] }
 serde          = { version = "1.0.230", features = ["derive"] }
 serde_json     = "1.0.157"

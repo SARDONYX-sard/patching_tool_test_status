@@ -13,6 +13,7 @@ use behavior_patch::{
     anim::Aim,
     fnis::{self, Animation, Entry, Step, StepOption, Value, What},
 };
+use localization::Key;
 
 use crate::kind::{ANIM_OBJECT, ANIM_VAR, KNOWN, Kind, TRIGGER_SOUND, TRIGGERS, alternate};
 
@@ -78,21 +79,20 @@ impl Format {
 
     /// What the animation shows, in game.
     #[must_use]
-    pub const fn motion(self) -> &'static str {
+    pub const fn motion(self) -> Key {
         match self {
-            Self::Fnis => "right arm up",
-            Self::Nemesis => "left arm up, moves forward and back",
-            Self::PandoraPatch => "both arms up",
-            Self::PandoraNemesis => "both arms forward, moves forward and back",
-            Self::NemesisExt => "left arm forward, moves forward and back",
-            Self::Nemx => "right arm forward, moves forward and back",
+            Self::Fnis => Key::TestModMotionRightArm,
+            Self::Nemesis => Key::TestModMotionLeftArm,
+            Self::PandoraPatch => Key::TestModMotionBothArms,
+            Self::PandoraNemesis => Key::TestModMotionBothForward,
+            Self::NemesisExt => Key::TestModMotionLeftForward,
+            Self::Nemx => Key::TestModMotionRightForward,
         }
     }
 }
 
 /// How a case is broken on purpose, to see that the test says ❌.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[expect(clippy::enum_variant_names, reason = "each says what is missing")]
 pub enum Broken {
     /// The animation is not in `animationNames` of the character. Does the done event come anyway?
     NoAnimationPath,
@@ -130,24 +130,24 @@ pub struct GameAnimation {
     /// Seconds
     pub duration: f32,
     /// What it shows, with the motion of the formats of Nemesis: see [`Format::motion`].
-    pub motion: &'static str,
+    pub motion: Key,
 }
 
 /// For the creatures whose character files no Nemesis patch can reach: an animation that stays in its place, and
 /// looks like no idle that the creature does by itself all the time.
 fn game_animation(species: &str) -> Option<GameAnimation> {
-    const THREATENS: &str = "threatens, moves forward and back";
+    const THREATENS: Key = Key::TestModMotionThreaten;
     let (path, duration, motion) = match species {
-        "troll" => ("SpecialIdle_H2H_Flail.HKX", 3.666_667, "flails its arms, moves forward and back"),
-        "falmer" => ("IdleScratch1.HKX", 3.666_667, "scratches itself, moves forward and back"),
+        "troll" => ("SpecialIdle_H2H_Flail.HKX", 3.666_667, Key::TestModMotionFlail),
+        "falmer" => ("IdleScratch1.HKX", 3.666_667, Key::TestModMotionScratch),
         "giant" => ("AggroWarning1.HKX", 3.5, THREATENS),
         "spriggan" => ("AggroWarning.hkx", 2.133_333, THREATENS),
-        "bear" => ("IdleShake.HKX", 1.666_667, "shakes itself, moves forward and back"),
+        "bear" => ("IdleShake.HKX", 1.666_667, Key::TestModMotionShake),
         "wolf" => ("AggroWarning1.hkx", 2.333_333, THREATENS),
         "sabrecat" => ("AggroWarning1.hkx", 3.333_333, THREATENS),
         "deer" => ("AggroWarning1.HKX", 2.666_667, THREATENS),
         "skeever" => ("AggroWarning1.hkx", 2.6, THREATENS),
-        "chicken" => ("Idle_Fulbody1.HKX", 2.666_667, "moves its body, moves forward and back"),
+        "chicken" => ("Idle_Fulbody1.HKX", 2.666_667, Key::TestModMotionBody),
         _ => return None,
     };
     Some(GameAnimation { path, duration, motion })
@@ -299,13 +299,13 @@ impl Case {
 
     /// What it looks like.
     #[must_use]
-    pub fn motion(&self) -> &'static str {
+    pub fn motion(&self) -> Key {
         if let Some(animation) = self.game_animation() {
             return animation.motion;
         }
         match self.format {
             Format::Fnis => self.kind.motion(),
-            _ if self.kind == Kind::T => "right arm up, with the sound of a hammer; a dagger comes and goes",
+            _ if self.kind == Kind::T => Key::TestModMotionHammerDagger,
             format if self.kind == Kind::B => format.motion(),
             _ => self.kind.motion(),
         }
@@ -403,7 +403,7 @@ impl Case {
             StepOption::Active(name) => Some(What::Variable { name, value: Value::Bool(false) }),
             _ => None,
         });
-        let comment = format!("{} ({})", self.label(), self.motion());
+        let comment = format!("{} ({})", self.label(), self.motion().english());
         variables.chain([what]).map(|what| Entry { comment: comment.clone(), what }).collect()
     }
 

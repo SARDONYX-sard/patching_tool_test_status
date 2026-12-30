@@ -11,7 +11,7 @@ use behavior_patch::{
     hkx_io, nemesis,
 };
 
-use crate::mod_file::{Format, Item, ItemType, ModFile, MotionDef, SentDef, StepDef};
+use super::mod_file::{Format, Item, ItemType, ModFile, MotionDef, SentDef, StepDef};
 
 /// A mod, ready to be written.
 pub struct Generator {
@@ -497,8 +497,7 @@ fn first_state_id(code: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const EXAMPLE: &str = include_str!("example.json");
+    use crate::generate::{EXAMPLE, mod_file::ActorDef};
 
     fn read(json: &str) -> Result<Generator, String> {
         Generator::new(json, Path::new(""))
@@ -606,7 +605,7 @@ mod tests {
 
     #[test]
     fn an_actor_can_be_described_in_the_file() {
-        let mut actor = serde_json::to_value(crate::mod_file::ActorDef::from(ALL[1])).unwrap();
+        let mut actor = serde_json::to_value(ActorDef::from(ALL[1])).unwrap();
         actor["name"] = "my_beast".into();
         actor["folder"] = "actors/mybeast".into();
         let json = serde_json::json!({

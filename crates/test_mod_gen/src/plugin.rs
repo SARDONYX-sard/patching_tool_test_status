@@ -36,9 +36,10 @@
 //! <https://en.uesp.net/wiki/Skyrim_Mod:Mod_File_Format> for the fields.
 use std::fmt::Write as _;
 
+use localization::{Key, Locale};
+
 use crate::{
     kind::{ANIM_VAR, Kind, Test, alternate, second_actor_forward},
-    locale::Locale,
     note,
     spec::{CHARACTER, Case, Format, Template},
 };
@@ -204,7 +205,7 @@ struct RowKind {
     /// In editor ids, e.g. `Fnis`.
     tag: &'static str,
     /// For the player, e.g. `FNIS`.
-    name: &'static str,
+    name: Key,
     /// Its actors play from when the cell is loaded until they are reset; those of the others when they are activated.
     repeats: bool,
     /// Tests that the menu lets choose, for all actors of the row.
@@ -222,7 +223,7 @@ const FNIS_OF_ALL: [Kind; 4] = [Kind::B, Kind::S, Kind::Md, Kind::Rd];
 const ROWS: [RowKind; 15] = [
     RowKind {
         tag: "Fnis",
-        name: "FNIS",
+        name: Key::TestModRowFnis,
         repeats: true,
         choices: &FNIS_OF_ALL,
         default_tests: 2,
@@ -230,7 +231,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "FnisHuman",
-        name: "FNIS, humans only",
+        name: Key::TestModRowHumans,
         repeats: true,
         choices: &[],
         default_tests: 1,
@@ -244,7 +245,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "FnisFu",
-        name: "FNIS, options of fu",
+        name: Key::TestModRowFurnitureOptions,
         repeats: true,
         choices: &[],
         default_tests: 1,
@@ -252,7 +253,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "Pairs",
-        name: "FNIS pairs (activate)",
+        name: Key::TestModRowFnisPairs,
         repeats: false,
         choices: &[],
         default_tests: 1,
@@ -260,7 +261,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "PairsAnimals",
-        name: "FNIS pairs, animals (activate)",
+        name: Key::TestModRowAnimalPairs,
         repeats: false,
         choices: &[],
         default_tests: 1,
@@ -268,7 +269,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "PairsDlc",
-        name: "FNIS pairs, DLC creatures (activate)",
+        name: Key::TestModRowDlcPairs,
         repeats: false,
         choices: &[],
         default_tests: 1,
@@ -276,7 +277,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "PairsNem",
-        name: "Nemesis pairs (activate)",
+        name: Key::TestModRowNemesisPairs,
         repeats: false,
         choices: &[],
         default_tests: 1,
@@ -284,7 +285,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "PairsNmx",
-        name: "New Nemesis pairs (activate)",
+        name: Key::TestModRowNemxPairs,
         repeats: false,
         choices: &[],
         default_tests: 1,
@@ -292,7 +293,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "PairsPns",
-        name: "Pandora Nemesis syntax pairs (activate)",
+        name: Key::TestModRowPandoraPairs,
         repeats: false,
         choices: &[],
         default_tests: 1,
@@ -300,7 +301,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "Nem",
-        name: "Nemesis",
+        name: Key::TestModRowNemesis,
         repeats: true,
         choices: &[],
         default_tests: 1,
@@ -308,7 +309,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "Nmx",
-        name: "New Nemesis",
+        name: Key::TestModRowNemx,
         repeats: true,
         choices: &[],
         default_tests: 1,
@@ -316,7 +317,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "Pns",
-        name: "Pandora Nemesis syntax",
+        name: Key::TestModRowPandoraNemesis,
         repeats: true,
         choices: &[],
         default_tests: 1,
@@ -324,7 +325,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "Ext",
-        name: "Nemesis Ext, d-merge only",
+        name: Key::TestModRowNemesisExt,
         repeats: true,
         choices: &[],
         default_tests: 1,
@@ -332,7 +333,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "Pan",
-        name: "Pandora patch",
+        name: Key::TestModRowPandora,
         repeats: true,
         choices: &[],
         default_tests: 1,
@@ -340,7 +341,7 @@ const ROWS: [RowKind; 15] = [
     },
     RowKind {
         tag: "Broken",
-        name: "Broken on purpose (activate)",
+        name: Key::TestModRowBroken,
         repeats: false,
         choices: &[],
         default_tests: 1,
@@ -607,14 +608,14 @@ fn place_actor(xml: &mut Xml<'_>, actor: &TestActor<'_>) {
 
 /// The chains of a row: one resets it, one shows its menu, and one starts all of it.
 fn chains(xml: &mut Xml<'_>, row: &Row<'_>) {
-    const RESET: &str = "Reset";
-    const MENU: &str = "Choose, results";
-    const START_ALL: &str = "Start all together, repeating";
-    const PLAY_ALL: &str = "Play all in turn";
+    const RESET: Key = Key::CommonReset;
+    const MENU: Key = Key::CommonMenu;
+    const START_ALL: Key = Key::CommonStartAll;
+    const PLAY_ALL: Key = Key::CommonPlayAll;
     /// What the script tells, after the name of the row.
-    const HAS_RESET: &str = "reset, all stand still";
-    const PLAYS: &str = "all in turn. Activate the chain again to stop";
-    const STOPS: &str = "stops after this one";
+    const HAS_RESET: Key = Key::CommonResetDone;
+    const PLAYS: Key = Key::CommonPlaying;
+    const STOPS: Key = Key::CommonStopping;
 
     let locale = xml.locale;
     let row_name = locale.get(row.kind.name);
@@ -654,8 +655,7 @@ fn chains(xml: &mut Xml<'_>, row: &Row<'_>) {
 
 /// The menu of a row: the buttons in the order that the script `PTSF_RowControl` expects.
 fn message(xml: &mut Xml<'_>, row: &Row<'_>) {
-    const QUESTION: &str =
-        "what should the row do?\n(Activate an actor for its notes, sneaking if it plays only then.)";
+    const QUESTION: Key = Key::CommonQuestion;
     let locale = xml.locale;
     xml.open_record("MESG", row.message, 0);
     xml.text("EDID", &format!("PTSF_{}_Message", row.kind.tag));
@@ -667,13 +667,13 @@ fn message(xml: &mut Xml<'_>, row: &Row<'_>) {
         let names = row.kind.choices.iter().map(|kind| kind.name());
         let in_turn: Vec<&str> = names.clone().take(usize::try_from(row.kind.default_tests).unwrap_or(1)).collect();
         let in_turn = in_turn.join(", ");
-        xml.text("ITXT", &locale.get("{} in turn").replacen("{}", &in_turn, 1));
+        xml.text("ITXT", &locale.get(Key::CommonInTurn).replacen("{}", &in_turn, 1));
         for name in names {
-            xml.text("ITXT", &locale.get("Only {}").replacen("{}", name, 1));
+            xml.text("ITXT", &locale.get(Key::CommonOnly).replacen("{}", name, 1));
         }
     }
-    xml.text("ITXT", locale.get("Results"));
-    xml.text("ITXT", locale.get("Close"));
+    xml.text("ITXT", locale.get(Key::CommonResults));
+    xml.text("ITXT", locale.get(Key::CommonClose));
     xml.close("record");
 }
 
@@ -791,7 +791,7 @@ fn header(xml: &mut Xml<'_>, next_id: u32) {
     // version 1.7, number of records (the game does not need it to be right), next object id
     xml.data("HEDR", &Bytes::default().f32(1.7).u32(0).u32(next_id & 0x00FF_FFFF).0);
     xml.text("CNAM", "Patching Tool Test Status");
-    xml.text("SNAM", "Tests of behavior patchers. Made by ptsf_gen from nothing of other mods.");
+    xml.text("SNAM", "Tests of behavior patchers. Made by test_mod_gen from nothing of other mods.");
     for master in MASTERS {
         xml.text("MAST", master);
         xml.data("DATA", &[0; 8]);
@@ -800,9 +800,8 @@ fn header(xml: &mut Xml<'_>, next_id: u32) {
 }
 
 fn npc(xml: &mut Xml<'_>, actor: &TestActor<'_>) {
-    const OFFSET_HELP: &str =
-        "Walk around: your right arm must stay forward while the legs walk. Activate this actor again to stop.";
-    const OFFSET_OFF: &str = "The offset arm is off";
+    const OFFSET_HELP: Key = Key::CommonOffsetHelp;
+    const OFFSET_OFF: Key = Key::CommonOffsetOff;
 
     let locale = xml.locale;
     let case = actor.case();
@@ -1199,13 +1198,12 @@ mod tests {
 
     /// Fix `locales/*.json` if this fails.
     #[test]
-    fn the_locales_have_all_texts_and_no_others() {
-        let locales = crate::locale::all();
+    fn each_translation_is_written_to_the_plugin() {
+        let locales = crate::locale::all().unwrap();
         for locale in &locales {
             let esp = to_esp(&xml(&crate::all_cases(), locale)).unwrap();
-            let reset = locale.get("Reset").as_bytes();
+            let reset = locale.get(Key::CommonReset).as_bytes();
             assert!(esp.windows(reset.len()).any(|bytes| bytes == reset), "not UTF-8");
-            assert_eq!(locale.problems(), [""; 0]);
         }
         assert!(locales.len() > 1);
     }
