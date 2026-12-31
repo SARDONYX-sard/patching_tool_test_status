@@ -39,7 +39,7 @@ pub mod anim;
 pub mod anim_sets;
 pub mod fnis;
 pub mod game_files;
-pub mod hkb;
+pub use hkb_xml as hkb;
 pub mod hkx_io;
 pub mod nemesis;
 pub mod vanilla;

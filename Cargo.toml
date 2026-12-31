@@ -9,6 +9,7 @@ rust-version = "1.100"
 version      = "0.1.0"
 
 [workspace.dependencies]
+hkb_xml        = { path = "crates/hkb_xml" }
 behavior_patch = { path = "crates/behavior_patch" }
 test_mod_cases = { path = "crates/test_mod_cases" }
 test_mod_gen   = { path = "crates/test_mod_gen" }

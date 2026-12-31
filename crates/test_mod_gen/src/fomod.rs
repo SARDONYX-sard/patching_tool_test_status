@@ -11,7 +11,7 @@
 //! parts and `fomod`.
 use std::fmt::Write as _;
 
-use behavior_patch::Files;
+use behavior_patch::{Files, hkb::xml_lines};
 
 /// A part of the mod, as an option.
 struct Part {
@@ -158,87 +158,93 @@ fn escape(text: &str) -> String {
 #[must_use]
 pub fn files() -> Files {
     let mut files = Files::new();
-    let info = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>
-<fomod>
-\t<Name>Patching Tool Test Status</Name>
-\t<Author>Patching Tool Test Status</Author>
-\t<Version>{}</Version>
-\t<Description>Tests of behavior patchers (FNIS, Nemesis, Pandora, d-merge) in the game: coc PTSFTestCell, and look: the actors play by themselves.</Description>
-</fomod>
-", env!("CARGO_PKG_VERSION"));
+    let info = format!(
+        xml_lines! {
+            0 r#"<?xml version="1.0" encoding="utf-8"?>"#,
+            0 "<fomod>",
+              1 "<Name>Patching Tool Test Status</Name>",
+              1 "<Author>Patching Tool Test Status</Author>",
+              1 "<Version>{}</Version>",
+              1 "<Description>Tests of behavior patchers (FNIS, Nemesis, Pandora, d-merge) in the game: coc PTSFTestCell, and look: the actors play by themselves.</Description>",
+            0 "</fomod>",
+        },
+        env!("CARGO_PKG_VERSION")
+    );
     files.insert("info.xml".to_owned(), info.into_bytes());
     files.insert("ModuleConfig.xml".to_owned(), module_config().into_bytes());
     files
 }
 
 fn module_config() -> String {
-    let mut out = String::from(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>
-<config xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:noNamespaceSchemaLocation=\"http://qconsulting.ca/fo3/ModConfig5.0.xsd\">
-\t<moduleName>Patching Tool Test Status</moduleName>
-\t<requiredInstallFiles>
-\t\t<folder source=\"core\" destination=\"\" />
-\t</requiredInstallFiles>
-\t<installSteps order=\"Explicit\">
-\t\t<installStep name=\"Patcher\">
-\t\t\t<optionalFileGroups order=\"Explicit\">
-\t\t\t\t<group name=\"The patcher you will run\" type=\"SelectExactlyOne\">
-\t\t\t\t\t<plugins order=\"Explicit\">
-",
-    );
+    let mut out = String::from(xml_lines! {
+        0 r#"<?xml version="1.0" encoding="utf-8"?>"#,
+        0 r#"<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://qconsulting.ca/fo3/ModConfig5.0.xsd">"#,
+          1 "<moduleName>Patching Tool Test Status</moduleName>",
+          1 "<requiredInstallFiles>",
+            2 r#"<folder source="core" destination="" />"#,
+          1 "</requiredInstallFiles>",
+          1 r#"<installSteps order="Explicit">"#,
+            2 r#"<installStep name="Patcher">"#,
+              3 r#"<optionalFileGroups order="Explicit">"#,
+                4 r#"<group name="The patcher you will run" type="SelectExactlyOne">"#,
+                  5 r#"<plugins order="Explicit">"#,
+    });
     // None is recommended: the mod tests all of them alike. Only what the chosen one reads is, in the next step.
     for (flag, name, description) in &PATCHERS {
         let _ = write!(
             out,
-            "\t\t\t\t\t\t<plugin name=\"{name}\">
-\t\t\t\t\t\t\t<description>{}</description>
-\t\t\t\t\t\t\t<conditionFlags>
-\t\t\t\t\t\t\t\t<flag name=\"patcher\">{flag}</flag>
-\t\t\t\t\t\t\t</conditionFlags>
-\t\t\t\t\t\t\t<typeDescriptor>
-\t\t\t\t\t\t\t\t<type name=\"Optional\" />
-\t\t\t\t\t\t\t</typeDescriptor>
-\t\t\t\t\t\t</plugin>
-",
-            escape(description)
+            xml_lines! {
+                6 r#"<plugin name="{name}">"#,
+                  7 "<description>{}</description>",
+                  7 "<conditionFlags>",
+                    8 r#"<flag name="patcher">{flag}</flag>"#,
+                  7 "</conditionFlags>",
+                  7 "<typeDescriptor>",
+                    8 r#"<type name="Optional" />"#,
+                  7 "</typeDescriptor>",
+                6 "</plugin>",
+            },
+            escape(description),
+            name = name,
+            flag = flag
         );
     }
-    out.push_str(
-        "\t\t\t\t\t</plugins>
-\t\t\t\t</group>
-\t\t\t</optionalFileGroups>
-\t\t</installStep>
-\t\t<installStep name=\"Formats\">
-\t\t\t<optionalFileGroups order=\"Explicit\">
-\t\t\t\t<group name=\"Formats to test\" type=\"SelectAny\">
-\t\t\t\t\t<plugins order=\"Explicit\">
-",
-    );
+    out.push_str(xml_lines! {
+              5 "</plugins>",
+            4 "</group>",
+          3 "</optionalFileGroups>",
+        2 "</installStep>",
+        2 r#"<installStep name="Formats">"#,
+          3 r#"<optionalFileGroups order="Explicit">"#,
+            4 r#"<group name="Formats to test" type="SelectAny">"#,
+              5 r#"<plugins order="Explicit">"#,
+    });
     for part in &PARTS {
         let _ = write!(
             out,
-            "\t\t\t\t\t\t<plugin name=\"{}\">
-\t\t\t\t\t\t\t<description>{}</description>
-\t\t\t\t\t\t\t<files>
-\t\t\t\t\t\t\t\t<folder source=\"{}\" destination=\"\" />
-\t\t\t\t\t\t\t</files>
-{}\t\t\t\t\t\t</plugin>
-",
+            xml_lines! {
+                6 r#"<plugin name="{}">"#,
+                  7 "<description>{}</description>",
+                  7 "<files>",
+                    8 r#"<folder source="{}" destination="" />"#,
+                  7 "</files>",
+                  raw "{}",
+                6 "</plugin>",
+            },
             escape(part.name),
             escape(part.description),
             part.folder,
             type_descriptor(part)
         );
     }
-    out.push_str(
-        "\t\t\t\t\t</plugins>
-\t\t\t\t</group>
-\t\t\t</optionalFileGroups>
-\t\t</installStep>
-\t</installSteps>
-</config>
-",
-    );
+    out.push_str(xml_lines! {
+                  5 "</plugins>",
+                4 "</group>",
+              3 "</optionalFileGroups>",
+            2 "</installStep>",
+          1 "</installSteps>",
+        0 "</config>",
+    });
     out
 }
 
@@ -254,24 +260,31 @@ fn type_descriptor(part: &Part) -> String {
         };
         let _ = write!(
             patterns,
-            "\t\t\t\t\t\t\t\t\t\t<pattern>
-\t\t\t\t\t\t\t\t\t\t\t<dependencies operator=\"And\">
-\t\t\t\t\t\t\t\t\t\t\t\t<flagDependency flag=\"patcher\" value=\"{flag}\" />
-\t\t\t\t\t\t\t\t\t\t\t</dependencies>
-\t\t\t\t\t\t\t\t\t\t\t<type name=\"{kind}\" />
-\t\t\t\t\t\t\t\t\t\t</pattern>
-"
+            xml_lines! {
+                10 "<pattern>",
+                  11 r#"<dependencies operator="And">"#,
+                    12 r#"<flagDependency flag="patcher" value="{flag}" />"#,
+                  11 "</dependencies>",
+                  11 r#"<type name="{kind}" />"#,
+                10 "</pattern>",
+            },
+            flag = flag,
+            kind = kind
         );
     }
     format!(
-        "\t\t\t\t\t\t\t<typeDescriptor>
-\t\t\t\t\t\t\t\t<dependencyType>
-\t\t\t\t\t\t\t\t\t<defaultType name=\"{default}\" />
-\t\t\t\t\t\t\t\t\t<patterns>
-{patterns}\t\t\t\t\t\t\t\t\t</patterns>
-\t\t\t\t\t\t\t\t</dependencyType>
-\t\t\t\t\t\t\t</typeDescriptor>
-"
+        xml_lines! {
+            7 "<typeDescriptor>",
+              8 "<dependencyType>",
+                9 r#"<defaultType name="{default}" />"#,
+                9 "<patterns>",
+                  raw "{patterns}",
+                9 "</patterns>",
+              8 "</dependencyType>",
+            7 "</typeDescriptor>",
+        },
+        default = default,
+        patterns = patterns
     )
 }
 
@@ -308,7 +321,11 @@ mod tests {
         let config = module_config();
         let pns = config.split("<plugin name=\"Pandora Nemesis syntax\">").nth(1).unwrap();
         let pns = pns.split("</plugin>").next().unwrap();
-        assert!(pns.contains("value=\"nemesis\" />\n\t\t\t\t\t\t\t\t\t\t\t</dependencies>\n\t\t\t\t\t\t\t\t\t\t\t<type name=\"NotUsable\" />"));
+        assert!(pns.contains(xml_lines! {
+            0 r#"value="nemesis" />"#,
+                      11 "</dependencies>",
+                      11 r#"<type name="NotUsable" />"#
+        }));
         assert!(pns.contains("source=\"pns\""));
     }
 }

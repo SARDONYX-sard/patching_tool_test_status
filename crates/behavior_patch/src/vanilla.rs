@@ -7,7 +7,7 @@
 //! meshes/actors/character/behaviors/0_master.hkx
 //!   -> XML with the object IDs of hkxcmd (`#0340`), which Nemesis and Pandora use
 //! ```
-use crate::GameFiles;
+use crate::{GameFiles, hkb::xml_lines};
 
 /// One behavior file as XML.
 #[derive(Debug)]
@@ -32,7 +32,10 @@ impl Behavior {
     #[must_use]
     pub fn object(&self, name: &str) -> Option<&str> {
         // Objects are at the depth of 2 tabs; the structs in their fields are deeper.
-        const CLOSE: &str = "\n\t\t</hkobject>";
+        const CLOSE: &str = xml_lines! {
+            0 "",
+            2 "</hkobject>"
+        };
         let tag = self.xml.find(&format!("<hkobject name=\"{name}\""))?;
         // From the start of the line, with the tabs in front.
         let text = &self.xml[start_of_line(&self.xml, tag)..];
@@ -146,31 +149,46 @@ pub fn nemx_append(object: &str, field: &str, block: &str) -> Result<String, Str
 mod tests {
     use super::*;
 
-    const OBJECT: &str = "\t\t<hkobject name=\"#0340\" class=\"hkbStateMachine\" signature=\"0x816c1dcb\">
-\t\t\t<!-- memSizeAndFlags SERIALIZE_IGNORED -->
-\t\t\t<hkparam name=\"states\" numelements=\"3\">
-\t\t\t\t#0001 #0002
-\t\t\t\t#0003
-\t\t\t</hkparam>
-\t\t</hkobject>";
+    const OBJECT: &str = xml_lines! {
+        2 r##"<hkobject name="#0340" class="hkbStateMachine" signature="0x816c1dcb">"##,
+          3 "<!-- memSizeAndFlags SERIALIZE_IGNORED -->",
+          3 r#"<hkparam name="states" numelements="3">"#,
+            4 "#0001 #0002",
+            4 "#0003",
+          3 "</hkparam>",
+        2 "</hkobject>"
+    };
 
     #[test]
     fn appends_after_the_structs_of_the_elements() {
-        let object = "\t\t<hkobject name=\"#0108\" class=\"hkbBehaviorGraphData\" signature=\"0x95aca5d\">
-\t\t\t<hkparam name=\"eventInfos\" numelements=\"1\">
-\t\t\t\t<hkobject>
-\t\t\t\t\t<hkparam name=\"flags\">0</hkparam>
-\t\t\t\t</hkobject>
-\t\t\t</hkparam>
-\t\t</hkobject>";
+        let object = xml_lines! {
+            2 r##"<hkobject name="#0108" class="hkbBehaviorGraphData" signature="0x95aca5d">"##,
+              3 r#"<hkparam name="eventInfos" numelements="1">"#,
+                4 "<hkobject>",
+                  5 r#"<hkparam name="flags">0</hkparam>"#,
+                4 "</hkobject>",
+              3 "</hkparam>",
+            2 "</hkobject>"
+        };
         let patched = nemesis_append(object, "eventInfos", "new\n").unwrap();
-        assert!(patched.ends_with("\t\t\t\t</hkobject>\nnew\n\t\t\t</hkparam>\n\t\t</hkobject>"), "{patched}");
+        assert!(
+            patched.ends_with(xml_lines! {
+                        4 "</hkobject>",
+                0 "new",
+                      3 "</hkparam>",
+                    2 "</hkobject>"
+            }),
+            "{patched}"
+        );
 
         let opening = object.lines().next().unwrap();
         let patched = nemx_append(object, "eventInfos", "new\n").unwrap();
         assert_eq!(patched, format!("{opening}\n<!-- GOTO ^5^ -->\nnew\n<!-- GOTOEND -->\n"));
 
-        let after_empty = "\n\t\t\t<hkparam name=\"wordVariables\" numelements=\"0\"></hkparam>\n";
+        let after_empty = xml_lines! {
+            0 "",
+            3 r#"<hkparam name="wordVariables" numelements="0"></hkparam>"#,
+        };
         let patched = nemx_append(&object.replacen('\n', after_empty, 1), "eventInfos", "new\n").unwrap();
         assert!(patched.contains("GOTO ^7^"), "{patched}");
     }
@@ -179,9 +197,20 @@ mod tests {
     fn as_nemesis_has_it() {
         let object = nemesis_object(OBJECT);
         assert!(!object.contains("SERIALIZE_IGNORED"));
-        assert!(object.contains("\t\t\t\t#0001\n\t\t\t\t#0002\n\t\t\t\t#0003\n"));
+        assert!(object.contains(xml_lines! {
+            4 "#0001",
+            4 "#0002",
+            4 "#0003",
+        }));
 
-        let patched = nemesis_append(&object, "states", "\t\t\t\t#mymod$0\n").unwrap();
-        assert!(patched.contains("\t\t\t\t#0003\n\t\t\t\t#mymod$0\n\t\t\t</hkparam>"), "{patched}");
+        let patched = nemesis_append(&object, "states", xml_lines!(4 "#mymod$0",)).unwrap();
+        assert!(
+            patched.contains(xml_lines! {
+                  4 "#0003",
+                  4 "#mymod$0",
+                3 "</hkparam>"
+            }),
+            "{patched}"
+        );
     }
 }

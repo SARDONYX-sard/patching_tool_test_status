@@ -137,7 +137,8 @@ Dyn FNIS AA Functions have files of the same names: let those of the new Nemesis
 
 ```text
 crates/patch_gen       the program: writes the animations of a mod as FNIS, Nemesis and Pandora patches, from a JSON file
-crates/behavior_patch  the library that it uses
+crates/behavior_patch  assembles complete FNIS behaviors and patches for other formats
+crates/hkb_xml         writes the Havok XML fragments shared by those formats
 crates/test_mod_cases  shared case definitions and the verification table used by patch_gen/build.rs
 crates/test_mod_gen    generates patches, animations, scripts, the plugin and the FOMOD for `testmod`
 scripts                the Papyrus scripts of the test mod
