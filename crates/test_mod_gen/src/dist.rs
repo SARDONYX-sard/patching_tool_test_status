@@ -290,7 +290,7 @@ fn add_core(
     let path = work.join("plugin.xml");
     std::fs::write(&path, &xml).map_err(|error| format!("{}: {error}", path.display()))?;
 
-    papyrus::add(&scripts.join("source"), &scripts.join("stubs"), skyrim, work, core)
+    papyrus::add(&scripts.join("source"), &scripts.join("stubs"), skyrim, core)
 }
 
 fn write_part(folder: &Path, files: &Files) -> Result<(), String> {

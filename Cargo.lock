@@ -298,7 +298,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 [[package]]
 name = "papyrus_compiler"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "annotate-snippets",
  "papyrus_ide",
@@ -314,7 +314,7 @@ dependencies = [
 [[package]]
 name = "papyrus_decompiler"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "papyrus_pex",
  "rustc-hash",
@@ -324,7 +324,7 @@ dependencies = [
 [[package]]
 name = "papyrus_ide"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "papyrus_intern",
  "papyrus_lexer",
@@ -336,7 +336,7 @@ dependencies = [
 [[package]]
 name = "papyrus_intern"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "rustc-hash",
 ]
@@ -344,7 +344,7 @@ dependencies = [
 [[package]]
 name = "papyrus_lexer"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "memchr",
  "stdx",
@@ -353,7 +353,7 @@ dependencies = [
 [[package]]
 name = "papyrus_parser"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "papyrus_lexer",
  "stdx",
@@ -363,7 +363,7 @@ dependencies = [
 [[package]]
 name = "papyrus_pex"
 version = "0.1.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "bitflags",
 ]
@@ -558,7 +558,7 @@ dependencies = [
 [[package]]
 name = "stdx"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 
 [[package]]
 name = "strsim"
