@@ -132,6 +132,28 @@ fn second_actor_object_has_a_suffix() {
     assert_eq!(lines_of(pair), ["pa -a,o,D3.0,TWave_done/2.70 Wave wave.hkx AnimObjectBread/2"]);
 }
 
+/// The file is made without the XML. The times here have no more digits than the XML keeps.
+#[test]
+fn the_file_is_that_of_the_xml() {
+    let entry = |what| Entry { comment: String::new(), what };
+    let entries = [
+        entry(What::Animation(animation(ListKind::Sequence, 3))),
+        entry(What::Animation(with_objects(animation(ListKind::Object, 1), &[Some("AnimObjectBread")]))),
+        entry(What::Variable { name: "MyNumber".into(), value: Value::Int32(-7) }),
+        entry(What::Animation(animation(ListKind::Paired, 1))),
+    ];
+
+    for actor in [&CHARACTER, &crate::actors::TROLL] {
+        // All, only a sequence, and nothing with a state of its own.
+        for entries in [&entries[..], &entries[..1], &entries[3..]] {
+            let files = fnis_mod("MyMod", "My Mod", actor, entries).unwrap();
+            let file = &files[&format!("meshes/{}/{}", actor.folder, actor.fnis_behavior_path("MyMod"))];
+            let xml = behavior("MyMod", actor, entries).unwrap();
+            assert!(*file == hkx_io::xml_to_hkx(&xml).unwrap(), "{}", actor.name);
+        }
+    }
+}
+
 /// FNIS for users takes the behavior as it is, and skips the line of the list.
 #[test]
 fn the_behavior_has_the_variables_of_the_list() {
@@ -140,7 +162,7 @@ fn the_behavior_has_the_variables_of_the_list() {
 
     let entries = [variable("MyNumber", Value::Int32(-7)), variable("MySwitch", Value::Bool(true))];
 
-    let xml = behavior("MyMod", &CHARACTER, &entries);
+    let xml = behavior("MyMod", &CHARACTER, &entries).unwrap();
     hkx_io::xml_to_hkx(&xml).unwrap();
 
     let field = |name: &str| {
@@ -182,7 +204,7 @@ fn the_behavior_is_valid_hkx() {
         of("Pair", animation(ListKind::Paired, 1)),
     ];
 
-    let xml = behavior("MyMod", &CHARACTER, &entries);
+    let xml = behavior("MyMod", &CHARACTER, &entries).unwrap();
     hkx_io::xml_to_hkx(&xml).unwrap();
     for event in ["Basic", "Wave_done", "Sequence3", "Sequence3_DONE"] {
         assert!(xml.contains(&format!("<hkcstring>{event}</hkcstring>")), "{event}");
@@ -194,8 +216,8 @@ fn the_behavior_is_valid_hkx() {
     // The same number of times on and off, and only for humans.
     let head_events = |xml: &str| [4, 5].map(|id| xml.matches(&format!("<hkparam name=\"id\">{id}</hkparam>")).count());
     assert_eq!(head_events(&xml), [3, 3]);
-    let creature = behavior("MyMod", &crate::actors::TROLL, &entries[..1]);
+    let creature = behavior("MyMod", &crate::actors::TROLL, &entries[..1]).unwrap();
     assert_eq!(head_events(&creature), [0, 0]);
     // A list without states of its own still has a valid behavior.
-    hkx_io::xml_to_hkx(&behavior("MyMod", &CHARACTER, &entries[3..])).unwrap();
+    hkx_io::xml_to_hkx(&behavior("MyMod", &CHARACTER, &entries[3..]).unwrap()).unwrap();
 }

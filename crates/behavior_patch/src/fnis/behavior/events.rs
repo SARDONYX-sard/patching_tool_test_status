@@ -28,7 +28,7 @@ impl<'a> Animations<'a> {
     }
 
     // FNIS groups events by kind, even when the list interleaves animations.
-    pub fn events(&self, actor: &ActorFiles) -> Vec<Cow<'a, str>> {
+    pub fn events(&self, actor: &'a ActorFiles) -> Vec<Cow<'a, str>> {
         let mut events = fixed_events(actor.return_event, actor.is_character());
 
         events.extend(self.basics.iter().map(|animation| Cow::Borrowed(animation.event())));
@@ -69,12 +69,12 @@ fn fixed_events(return_event: &str, is_character: bool) -> Vec<Cow<'_, str>> {
 }
 
 /// Indices of the fixed events.
-pub(super) const DEFAULT_EVENT: usize = 0;
-pub(super) const ANIM_OBJECT_UNEQUIP: usize = 1;
-pub(super) const ANIM_OBJ_LOAD: usize = 2;
-pub(super) const ANIM_OBJ_DRAW: usize = 3;
-pub(super) const HEAD_TRACKING_OFF: usize = 4;
-pub(super) const HEAD_TRACKING_ON: usize = 5;
+pub(super) const DEFAULT_EVENT: i32 = 0;
+pub(super) const ANIM_OBJECT_UNEQUIP: i32 = 1;
+pub(super) const ANIM_OBJ_LOAD: i32 = 2;
+pub(super) const ANIM_OBJ_DRAW: i32 = 3;
+pub(super) const HEAD_TRACKING_OFF: i32 = 4;
+pub(super) const HEAD_TRACKING_ON: i32 = 5;
 
 #[cfg(test)]
 mod tests {
@@ -93,8 +93,9 @@ mod tests {
         let entries = [entry(animation(ListKind::Sequence, 2)), entry(basic)];
         let events = Animations::from_entries(&entries).events(&TROLL);
 
-        assert_eq!(events[DEFAULT_EVENT], TROLL.return_event);
-        assert_eq!(events[HEAD_TRACKING_ON], "HeadTrackingOn");
+        let index = |name| (0..).zip(&events).find(|(_, event)| *event == name).map(|(index, _)| index);
+        assert_eq!(index(TROLL.return_event), Some(DEFAULT_EVENT));
+        assert_eq!(index("HeadTrackingOn"), Some(HEAD_TRACKING_ON));
         assert_eq!(&events[6..], ["Idle", "Wave", "Wave2", "Wave2_DONE", "Wave_done", "Wave_done"]);
     }
 }

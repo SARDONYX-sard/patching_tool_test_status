@@ -1,18 +1,17 @@
 //! Single-actor clips and their return to idle.
 
-use super::{ActorFiles, Edits, Names, Play, Templates, Transition, Trigger, hkb};
+use super::{ActorFiles, Edits, Id, Names, Play, Templates, Text, Transition, Trigger, hkb};
 use crate::hkb::StateEvents;
 
-pub(super) fn add_play(
-    edits: &mut Edits,
-    actor: &ActorFiles,
+pub(super) fn add_play<'a>(
+    edits: &mut Edits<'a>,
+    actor: &'static ActorFiles,
     templates: &Templates,
-    play: &Play,
+    play: &'a Play,
     names: &mut Names<'_>,
     state_id: i32,
     effect: &str,
-) {
-    let syntax = names.syntax;
+) -> Result<(), String> {
     let state = names.next();
     let clip = names.next();
     let triggers = names.next();
@@ -25,90 +24,91 @@ pub(super) fn add_play(
     }
 
     let transition = play.has_transition.then(|| Transition {
-        event: syntax.event_id(&play.event),
+        event: Id::name(&play.event),
         to_state_id: state_id,
-        effect: effect.to_owned(),
+        effect: Some(effect.to_owned().into()),
         global: true,
         to_nested_state_id: None,
     });
-    edits.add_state(actor.root_state_machine, state.clone(), transition);
+    edits.add_state(actor.root_state_machine, state.clone().into(), transition);
 
-    let driven = play.motion.as_ref().map(|_| {
-        let variable = syntax.variable_id(hkb::ANIMATION_DRIVEN);
-        let driven = hkb::animation_driven(|| names.next(), &play.event, &clip, &variable);
+    let generator = if play.motion.is_some() {
+        let variable = Id::name(hkb::ANIMATION_DRIVEN);
+        let driven = hkb::animation_driven(|| names.next(), &play.event, clip.clone(), variable)?;
         edits.add_driven(driven)
-    });
-    let generator = driven.as_deref().unwrap_or(&clip);
-
-    let way_back = return_transition(edits, actor, names, effect);
-    let object = play.object.as_deref().map(|object| object_events(edits, templates, names, object));
-    let events = StateEvents {
-        enter: object.as_ref().map(|events| events.enter.as_str()),
-        exit: object.as_ref().map(|events| events.exit.as_str()),
-        transitions: way_back.as_deref(),
+    } else {
+        clip.clone().into()
     };
 
-    let state_xml = hkb::state_info_with(&state, &play.event, state_id, generator, &events);
-    edits.objects.push((state, state_xml));
+    let transitions = return_transition(edits, actor, names, effect)?;
+    let events = match play.object.as_deref() {
+        Some(object) => StateEvents { transitions, ..object_events(edits, templates, names, object)? },
+        None => StateEvents { transitions, ..StateEvents::default() },
+    };
+    edits.add_object(state, hkb::state_info(&play.event, state_id, generator, events)?);
 
-    let clip_xml = hkb::clip_generator(&clip, &play.clip, &play.animation, Some(&triggers), true);
-    edits.objects.push((clip, clip_xml));
+    let clip_object = hkb::clip_generator(&play.clip, &play.animation, Some(triggers.clone().into()), true)?;
+    edits.add_object(clip, clip_object);
 
-    let sent = clip_triggers(edits, actor, play, names);
-    let trigger_xml = hkb::clip_triggers(&triggers, &sent);
-    edits.objects.push((triggers, trigger_xml));
+    let sent = clip_triggers(edits, actor, play, names)?;
+    edits.add_object(triggers, hkb::clip_triggers(sent)?);
+
+    Ok(())
 }
 
-fn return_transition(edits: &mut Edits, actor: &ActorFiles, names: &mut Names<'_>, effect: &str) -> Option<String> {
-    let to_state_id = actor.return_state?;
+fn return_transition<'a>(
+    edits: &mut Edits<'a>,
+    actor: &'static ActorFiles,
+    names: &mut Names<'_>,
+    effect: &str,
+) -> Result<Option<Text<'a>>, String> {
+    let Some(to_state_id) = actor.return_state else { return Ok(None) };
     let name = names.next();
 
     let transition = Transition {
-        event: names.syntax.event_id(actor.return_event),
+        event: Id::name(actor.return_event),
         to_state_id,
-        effect: effect.to_owned(),
+        effect: Some(effect.to_owned().into()),
         global: false,
         to_nested_state_id: None,
     };
 
-    edits.add_object(&name, hkb::transition_array(&name, &[transition]));
-    Some(name)
+    edits.add_object(name.clone(), hkb::transition_array([transition])?);
+    Ok(Some(name.into()))
 }
 
-struct ObjectEvents {
-    enter: String,
-    exit: String,
-}
-
-fn object_events(edits: &mut Edits, templates: &Templates, names: &mut Names<'_>, object: &str) -> ObjectEvents {
-    let syntax = names.syntax;
+/// Shows the object on entering, and takes it away on leaving.
+fn object_events<'a>(
+    edits: &mut Edits<'a>,
+    templates: &Templates,
+    names: &mut Names<'_>,
+    object: &'a str,
+) -> Result<StateEvents<'a>, String> {
     let payload = names.next();
     let enter = names.next();
     let exit = names.next();
 
-    let shows =
-        [(syntax.event_id("AnimObjLoad"), payload.as_str()), (syntax.event_id("AnimObjDraw"), payload.as_str())];
-    let hides = [(syntax.event_id("AnimObjectUnequip"), "null")];
+    let shows = ["AnimObjLoad", "AnimObjDraw"].map(|event| (Id::name(event), Some(payload.clone().into())));
+    let hides = [(Id::name("AnimObjectUnequip"), None)];
     edits.add_events(templates, ["AnimObjLoad", "AnimObjDraw", "AnimObjectUnequip"]);
 
-    let payload_xml = hkb::string_payload(&payload, object);
-    let enter_xml = hkb::event_properties(&enter, &shows);
+    edits.add_object(payload, hkb::string_payload(object)?);
+    edits.add_object(enter.clone(), hkb::event_properties(shows)?);
+    edits.add_object(exit.clone(), hkb::event_properties(hides)?);
 
-    edits.objects.push((payload, payload_xml));
-    edits.add_object(&enter, enter_xml);
-    edits.add_object(&exit, hkb::event_properties(&exit, &hides));
-
-    ObjectEvents { enter, exit }
+    Ok(StateEvents { enter: Some(enter.into()), exit: Some(exit.into()), transitions: None })
 }
 
-fn clip_triggers(edits: &mut Edits, actor: &ActorFiles, play: &Play, names: &mut Names<'_>) -> Vec<Trigger> {
-    let syntax = names.syntax;
-
+fn clip_triggers<'a>(
+    edits: &mut Edits<'a>,
+    actor: &'static ActorFiles,
+    play: &'a Play,
+    names: &mut Names<'_>,
+) -> Result<Vec<Trigger<'a>>, String> {
     // HKX measures these triggers relative to the end. At 2.7 s of a 3 s clip the offset is −0.3 s.
-    let mut sent = edits.triggers(&play.sends, names, |sent| {
-        Trigger::before_end(sent.time - play.duration, syntax.event_id(&sent.event))
-    });
-    sent.push(Trigger::before_end(-0.05, syntax.event_id(actor.return_event)));
+    let mut sent = edits
+        .triggers(&play.sends, names, |sent| Trigger::before_end(sent.time - play.duration, Id::name(&sent.event)))?;
+    sent.push(Trigger::before_end(-0.05, Id::name(actor.return_event)));
 
-    sent
+    Ok(sent)
 }

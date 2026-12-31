@@ -74,7 +74,12 @@ impl<'a> Patches<'a> {
         Ok(())
     }
 
-    pub(super) fn add_actor(&mut self, actor: &ActorFiles, templates: &Templates, edits: Edits) -> Result<(), String> {
+    pub(super) fn add_actor(
+        &mut self,
+        actor: &ActorFiles,
+        templates: &Templates,
+        edits: Edits<'_>,
+    ) -> Result<(), String> {
         let master = &templates.master;
         let place = self.syntax.place_of(actor, actor.master);
 
@@ -84,18 +89,20 @@ impl<'a> Patches<'a> {
         let infos = hkb::event_infos(edits.events.len(), 4);
         self.append(&place, master, &templates.graph_data, "eventInfos", &infos)?;
 
-        for machine in &edits.machines {
+        for machine in edits.machines {
             self.add_machine(&place, templates, machine)?;
         }
 
-        for (name, xml) in edits.objects {
-            self.object(&place, &name, xml);
+        for object in &edits.objects {
+            let mut xml = String::new();
+            hkb::write_object(&mut xml, object, self.syntax.id_macro(), 2)?;
+            self.object(&place, &object.name, xml);
         }
 
         self.add_characters(actor, templates, &edits.animations)
     }
 
-    fn add_machine(&mut self, place: &str, templates: &Templates, machine: &Machine) -> Result<(), String> {
+    fn add_machine(&mut self, place: &str, templates: &Templates, machine: Machine<'_>) -> Result<(), String> {
         let mut states = String::new();
         for state in &machine.states {
             let _ = writeln!(states, xml_lines!(4 "{}"), state);
@@ -108,8 +115,8 @@ impl<'a> Patches<'a> {
 
         let target = templates.wildcards(machine.name)?;
         let mut xml = String::new();
-        for transition in &machine.transitions {
-            hkb::write_transition(&mut xml, transition);
+        for transition in machine.transitions {
+            hkb::write_element(&mut xml, &hkb::transition(transition)?, self.syntax.id_macro(), 4)?;
         }
 
         self.append(place, &templates.master, target, "transitions", &xml)

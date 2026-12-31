@@ -9,7 +9,7 @@ use super::{Edits, Machine, OfActor, Syntax, Templates};
 use crate::{
     Play, Sent,
     actors::ActorFiles,
-    hkb::{self, Transition, Trigger},
+    hkb::{self, Id, NamedObject, Text, Transition, Trigger},
 };
 
 /// Names of new objects of a mod: `#mymod$0`, `#mymod$1`, ...
@@ -49,17 +49,17 @@ impl<'a> Builder<'a> {
         Self { names, states: StateIds(info.first_state_id) }
     }
 
-    pub(super) fn edits_of(
+    pub(super) fn edits_of<'b>(
         &mut self,
-        actor: &ActorFiles,
+        actor: &'static ActorFiles,
         templates: &Templates,
-        additions: &OfActor<'_>,
-    ) -> Result<Edits, String> {
+        additions: &OfActor<'b>,
+    ) -> Result<Edits<'b>, String> {
         let mut edits = Edits::default();
 
         let effect = self.names.next();
         let blend = format!("{}_Blend", self.names.code);
-        edits.add_object(&effect, hkb::blending_effect(&effect, &blend));
+        edits.add_object(effect.clone(), hkb::blending_effect(blend)?);
 
         for pair in &additions.pairs {
             pair::add_pair(&mut edits, actor, templates, pair, &mut self.names, &mut self.states)?;
@@ -67,16 +67,16 @@ impl<'a> Builder<'a> {
 
         for play in &additions.plays {
             let state_id = self.states.next()?;
-            play::add_play(&mut edits, actor, templates, play, &mut self.names, state_id, &effect);
+            play::add_play(&mut edits, actor, templates, play, &mut self.names, state_id, &effect)?;
         }
 
         Ok(edits)
     }
 }
 
-impl Edits {
+impl<'a> Edits<'a> {
     /// Those that neither the game nor this mod has yet.
-    fn add_events<'a>(&mut self, templates: &Templates, events: impl IntoIterator<Item = &'a str>) {
+    fn add_events<'e>(&mut self, templates: &Templates, events: impl IntoIterator<Item = &'e str>) {
         for event in events {
             if !templates.has_event(event) && !self.events.iter().any(|known| known == event) {
                 self.events.push(event.to_owned());
@@ -85,22 +85,25 @@ impl Edits {
     }
 
     /// The triggers that send events, with new objects for their payloads.
-    fn triggers(&mut self, sends: &[Sent], names: &mut Names<'_>, at: impl Fn(&Sent) -> Trigger) -> Vec<Trigger> {
-        let trigger = |sent: &Sent| {
-            let payload = sent.payload.as_ref().map(|text| {
-                let name = names.next();
-                self.objects.push((name.clone(), hkb::string_payload(&name, text)));
-                name
-            });
+    fn triggers(
+        &mut self,
+        sends: &'a [Sent],
+        names: &mut Names<'_>,
+        at: impl Fn(&'a Sent) -> Trigger<'a>,
+    ) -> Result<Vec<Trigger<'a>>, String> {
+        let trigger = |sent: &'a Sent| {
+            let Some(text) = &sent.payload else { return Ok(at(sent)) };
 
-            Trigger { payload, ..at(sent) }
+            let name = names.next();
+            self.add_object(name.clone(), hkb::string_payload(text)?);
+            Ok(Trigger { payload: Some(name.into()), ..at(sent) })
         };
 
         sends.iter().map(trigger).collect()
     }
 
     /// Adds a state to a state machine, and the wildcard transition to it.
-    fn add_state(&mut self, machine: &'static str, state: String, transition: Option<Transition>) {
+    fn add_state(&mut self, machine: &'static str, state: Text<'a>, transition: Option<Transition<'a>>) {
         if let Some(known) = self.machines.iter_mut().find(|known| known.name == machine) {
             known.states.push(state);
             known.transitions.extend(transition);
@@ -110,19 +113,17 @@ impl Edits {
         }
     }
 
-    fn add_object(&mut self, name: &str, xml: String) {
-        self.objects.push((name.to_owned(), xml));
+    fn add_object(&mut self, name: String, object: hkx::Object<'a>) {
+        self.objects.push(NamedObject::new(name, object));
     }
 
     /// Keep the outer ID for the state that references this generator.
-    fn add_driven(&mut self, driven: hkb::AnimationDriven) -> String {
+    fn add_driven(&mut self, driven: hkb::AnimationDriven<'a>) -> Text<'a> {
         let hkb::AnimationDriven { generator, modifier, bindings } = driven;
+        let outer = generator.name.clone();
 
-        self.add_object(&generator.name, generator.xml);
-        self.objects.push((modifier.name, modifier.xml));
-        self.objects.push((bindings.name, bindings.xml));
-
-        generator.name
+        self.objects.extend([generator, modifier, bindings]);
+        outer
     }
 }
 

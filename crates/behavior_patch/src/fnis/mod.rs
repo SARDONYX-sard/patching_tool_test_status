@@ -60,10 +60,9 @@ pub fn clip_name(namespace: &str, file: &str) -> String {
 /// # Errors
 /// The behavior is not valid.
 pub fn fnis_mod(namespace: &str, title: &str, actor: &ActorFiles, entries: &[Entry]) -> Result<Files, String> {
-    let hkx = {
-        let xml = behavior(namespace, actor, entries);
-        hkx_io::xml_to_hkx(&xml).map_err(|error| format!("FNIS behavior of {namespace}: {error}"))?
-    };
+    let hkx = behavior::objects(namespace, actor, entries)
+        .and_then(hkx_io::objects_to_hkx)
+        .map_err(|error| format!("FNIS behavior of {namespace}: {error}"))?;
 
     let folder = format!("meshes/{}", actor.folder);
     let list_path = format!("{folder}/animations/{namespace}/{}", actor.fnis_list_name(namespace));

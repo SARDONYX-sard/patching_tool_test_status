@@ -1,6 +1,6 @@
 //! Paired animations and kill moves.
 
-use super::{ActorFiles, Edits, Names, StateIds, Templates, Transition, Trigger, hkb};
+use super::{ActorFiles, Edits, Id, Names, StateIds, Templates, Text, Transition, Trigger, hkb};
 use crate::{
     Pair, PairKind,
     hkb::{PairRole, StateEvents},
@@ -15,11 +15,11 @@ pub(in crate::nemesis) fn roles(actor: &ActorFiles, pair: &Pair) -> &'static [Pa
     }
 }
 
-pub(super) fn add_pair(
-    edits: &mut Edits,
+pub(super) fn add_pair<'a>(
+    edits: &mut Edits<'a>,
     actor: &ActorFiles,
     templates: &Templates,
-    pair: &Pair,
+    pair: &'a Pair,
     names: &mut Names<'_>,
     ids: &mut StateIds,
 ) -> Result<(), String> {
@@ -34,18 +34,18 @@ pub(super) fn add_pair(
         let event = pair.event_of(role);
 
         let transition = |to_state_id| Transition {
-            event: syntax.event_id(&event),
+            event: Id::name(event.clone()),
             to_state_id,
             // Those of the game: a blend for the human, none for creatures.
-            effect: if actor.is_character() { "#0111" } else { "null" }.to_owned(),
+            effect: actor.is_character().then(|| "#0111".into()),
             global: true,
             to_nested_state_id: None,
         };
 
         let own_wildcard = syntax.pair_has_own_wildcard(actor);
         let inner = own_wildcard.then(|| transition(0));
-        let state = pair_state(edits, actor, pair, role, state_id, inner, names);
-        edits.add_state(machine, state, (!own_wildcard).then(|| transition(state_id)));
+        let state = pair_state(edits, actor, pair, role, state_id, inner, names)?;
+        edits.add_state(machine, state.into(), (!own_wildcard).then(|| transition(state_id)));
         edits.events.push(event);
     }
 
@@ -83,148 +83,147 @@ fn pair_ends(actor: &ActorFiles, kind: PairKind, role: PairRole) -> &'static [&'
 ///
 /// `wildcard`: the transition to the state 0 of the outer state machine. It is global, so the graph goes there from
 /// anywhere, as with `PairedDragonMountBehavior` of the game.
-fn pair_state(
-    edits: &mut Edits,
+fn pair_state<'a>(
+    edits: &mut Edits<'a>,
     actor: &ActorFiles,
-    pair: &Pair,
+    pair: &'a Pair,
     role: PairRole,
     state_id: i32,
-    wildcard: Option<Transition>,
+    wildcard: Option<Transition<'a>>,
     names: &mut Names<'_>,
-) -> String {
+) -> Result<String, String> {
     let event = pair.event_of(role);
-    let sync = synchronized_clip(edits, names, actor, pair, role, &event);
+    let sync = synchronized_clip(edits, names, actor, pair, role, &event)?;
 
-    let generator =
-        if actor.is_character() { human_generator(edits, names, &event, &sync, wildcard, pair.kind) } else { sync };
+    let generator = if actor.is_character() {
+        human_generator(edits, names, &event, sync, wildcard, pair.kind)?
+    } else {
+        sync.into()
+    };
 
-    let is_target = actor.is_character() && pair.kind == PairKind::KillMove && role == PairRole::Second;
-    let enter_event = is_target.then(|| {
+    let mut events = StateEvents::default();
+    if actor.is_character() && pair.kind == PairKind::KillMove && role == PairRole::Second {
         let target = names.next();
-        let event_id = names.syntax.event_id("PairedKillTarget");
-        edits.add_object(&target, hkb::event_properties(&target, &[(event_id, "null")]));
-        target
-    });
+        edits.add_object(target.clone(), hkb::event_properties([(Id::name("PairedKillTarget"), None)])?);
+        events.enter = Some(target.into());
+    }
 
     let state = names.next();
-    let events = StateEvents { enter: enter_event.as_deref(), ..StateEvents::default() };
-    edits.add_object(&state, hkb::state_info_with(&state, &event, state_id, &generator, &events));
-    state
+    edits.add_object(state.clone(), hkb::state_info(event, state_id, generator, events)?);
+    Ok(state)
 }
 
-fn synchronized_clip(
-    edits: &mut Edits,
+fn synchronized_clip<'a>(
+    edits: &mut Edits<'a>,
     names: &mut Names<'_>,
     actor: &ActorFiles,
-    pair: &Pair,
+    pair: &'a Pair,
     role: PairRole,
     event: &str,
-) -> String {
+) -> Result<String, String> {
     let clip = names.next();
     let triggers = names.next();
     let sync = names.next();
 
-    let sent = pair_triggers(edits, names, actor, pair, role);
+    let sent = pair_triggers(edits, names, actor, pair, role)?;
     let clip_name = format!("{event}_Clip");
-    let clip_xml = hkb::clip_generator(&clip, &clip_name, &pair.animation, Some(&triggers), true);
-    let trigger_xml = hkb::clip_triggers(&triggers, &sent);
-    let sync_xml = hkb::synchronized_clip(&sync, event, &clip, role);
+    let clip_object = hkb::clip_generator(clip_name, &pair.animation, Some(triggers.clone().into()), true)?;
+    let sync_object = hkb::synchronized_clip(event.to_owned(), clip.clone(), role)?;
 
-    edits.objects.push((triggers, trigger_xml));
-    edits.objects.push((clip, clip_xml));
-    edits.add_object(&sync, sync_xml);
-    sync
+    edits.add_object(triggers, hkb::clip_triggers(sent)?);
+    edits.add_object(clip, clip_object);
+    edits.add_object(sync.clone(), sync_object);
+    Ok(sync)
 }
 
-fn pair_triggers(
-    edits: &mut Edits,
+fn pair_triggers<'a>(
+    edits: &mut Edits<'a>,
     names: &mut Names<'_>,
     actor: &ActorFiles,
-    pair: &Pair,
+    pair: &'a Pair,
     role: PairRole,
-) -> Vec<Trigger> {
-    let syntax = names.syntax;
-    let at = |time, event: &str| Trigger::new(time, syntax.event_id(event));
+) -> Result<Vec<Trigger<'a>>, String> {
     let ends = pair_ends(actor, pair.kind, role);
     let mut sent = Vec::with_capacity(pair.sends.len().saturating_add(ends.len()).saturating_add(1));
 
     if pair.kind == PairKind::KillMove {
-        sent.push(at(0.0, if role == PairRole::First { "NPCKillMoveStart" } else { "2_KillMoveStart" }));
+        let start = if role == PairRole::First { "NPCKillMoveStart" } else { "2_KillMoveStart" };
+        sent.push(Trigger::new(0.0, Id::name(start)));
     }
 
-    sent.extend(edits.triggers(&pair.sends, names, |sent| at(sent.time, &sent.event)));
-    sent.extend(ends.iter().map(|event| at(pair.duration, event)));
+    sent.extend(edits.triggers(&pair.sends, names, |sent| Trigger::new(sent.time, Id::name(&sent.event)))?);
+    sent.extend(ends.iter().map(|event| Trigger::new(pair.duration, Id::name(*event))));
 
-    sent
+    Ok(sent)
 }
 
-fn human_generator(
-    edits: &mut Edits,
+fn human_generator<'a>(
+    edits: &mut Edits<'a>,
     names: &mut Names<'_>,
     event: &str,
-    sync: &str,
-    wildcard: Option<Transition>,
+    sync: String,
+    wildcard: Option<Transition<'a>>,
     kind: PairKind,
-) -> String {
-    let syntax = names.syntax;
+) -> Result<Text<'a>, String> {
     let enter = names.next();
     let exit = names.next();
 
-    edits.add_object(&enter, hkb::event_properties(&enter, &[(syntax.event_id("HeadTrackingOff"), "null")]));
+    edits.add_object(enter.clone(), hkb::event_properties([(Id::name("HeadTrackingOff"), None)])?);
 
-    let on_exit = [(syntax.event_id("HeadTrackingOn"), "null"), (syntax.event_id("AnimObjectUnequip"), "null")];
-    edits.add_object(&exit, hkb::event_properties(&exit, &on_exit));
+    let on_exit = ["HeadTrackingOn", "AnimObjectUnequip"].map(|event| (Id::name(event), None));
+    edits.add_object(exit.clone(), hkb::event_properties(on_exit)?);
 
-    let events = StateEvents { enter: Some(&enter), exit: Some(&exit), transitions: None };
+    let events = StateEvents { enter: Some(enter.into()), exit: Some(exit.into()), transitions: None };
 
-    let wildcards = wildcard.map(|transition| {
-        let name = names.next();
-        edits.add_object(&name, hkb::transition_array(&name, &[transition]));
-        name
-    });
+    let wildcards = match wildcard {
+        Some(transition) => {
+            let name = names.next();
+            edits.add_object(name.clone(), hkb::transition_array([transition])?);
+            Some(name)
+        }
+        None => None,
+    };
 
     // Only the inner state controls the head. The outer machine owns the wildcard.
-    let pitch = active_machine(edits, names, event, "DisablePitch", sync, &events, None);
-    let synced =
-        active_machine(edits, names, event, "bIsSynced", &pitch, &StateEvents::default(), wildcards.as_deref());
+    let pitch = active_machine(edits, names, event, "DisablePitch", sync, events, None)?;
+    let synced = active_machine(edits, names, event, "bIsSynced", pitch, StateEvents::default(), wildcards)?;
 
     if kind != PairKind::KillMove {
-        return synced;
+        return Ok(synced.into());
     }
 
-    let variable = syntax.variable_id("Is3rdPKillOnly");
-    let driven = hkb::animation_driven(|| names.next(), event, &synced, &variable);
-    edits.add_driven(driven)
+    let driven = hkb::animation_driven(|| names.next(), event, synced, Id::name("Is3rdPKillOnly"))?;
+    Ok(edits.add_driven(driven))
 }
 
-fn active_machine(
-    edits: &mut Edits,
+fn active_machine<'a>(
+    edits: &mut Edits<'a>,
     names: &mut Names<'_>,
     event: &str,
-    variable: &str,
-    generator: &str,
-    events: &StateEvents<'_>,
-    wildcards: Option<&str>,
-) -> String {
-    let syntax = names.syntax;
+    variable: &'static str,
+    generator: String,
+    events: StateEvents<'a>,
+    wildcards: Option<String>,
+) -> Result<String, String> {
     let state = names.next();
     let machine = names.next();
     let bindings = names.next();
 
     let of = format!("{event}_{variable}");
-    edits.add_object(&state, hkb::state_info_with(&state, &format!("{of}_State"), 0, generator, events));
-    edits.add_object(&bindings, hkb::variable_bindings(&bindings, &[("isActive", &syntax.variable_id(variable))]));
+    edits.add_object(state.clone(), hkb::state_info(format!("{of}_State"), 0, generator, events)?);
+    edits.add_object(bindings.clone(), hkb::variable_bindings([("isActive", Id::name(variable))])?);
 
-    let states = [state];
-    edits.add_object(&machine, hkb::state_machine(&machine, &of, 0, &states, wildcards, Some(&bindings)));
+    let states = vec![state.into()];
+    let machine_object = hkb::state_machine(of, 0, states, wildcards.map(Into::into), Some(bindings.into()))?;
+    edits.add_object(machine.clone(), machine_object);
 
-    machine
+    Ok(machine)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{actors::CHARACTER, nemesis::Syntax};
+    use crate::{actors::CHARACTER, hkb::IdMacro, nemesis::Syntax};
 
     /// Nemesis would leave `$eventID[...]$` as text in the wildcards of the game: see
     /// [`Syntax::pair_has_own_wildcard`].
@@ -240,9 +239,9 @@ mod tests {
         };
 
         let transition = Transition {
-            event: Syntax::Nemesis.event_id("pa_MyHug"),
+            event: Id::name("pa_MyHug"),
             to_state_id: 0,
-            effect: "#0111".to_owned(),
+            effect: Some("#0111".into()),
             global: true,
             to_nested_state_id: None,
         };
@@ -250,8 +249,13 @@ mod tests {
         let xml = |wildcard| {
             let mut edits = Edits::default();
             let mut names = Names { syntax: Syntax::Nemesis, code: "mymod", next: 0 };
-            pair_state(&mut edits, &CHARACTER, &pair, PairRole::First, 7, wildcard, &mut names);
-            edits.objects.into_iter().map(|(_, xml)| xml).collect::<String>()
+            pair_state(&mut edits, &CHARACTER, &pair, PairRole::First, 7, wildcard, &mut names).unwrap();
+
+            let mut xml = String::new();
+            for object in &edits.objects {
+                hkb::write_object(&mut xml, object, IdMacro::Standard, 2).unwrap();
+            }
+            xml
         };
 
         let own = xml(Some(transition));

@@ -38,7 +38,7 @@ pub use syntax::{Syntax, stem};
 use crate::{
     Addition, Files, Pair, Play,
     actors::{ActorFiles, CHARACTER},
-    hkb::Transition,
+    hkb::{NamedObject, Text, Transition},
 };
 
 /// The mod that is written.
@@ -78,22 +78,22 @@ pub fn nemesis_mod(info: &ModInfo<'_>, additions: &[Addition], game: &Game, synt
 
 /// What a mod writes into the behaviors of one kind of actor.
 #[derive(Debug, Default)]
-struct Edits {
+struct Edits<'a> {
     events: Vec<String>,
     /// Those that get new states.
-    machines: Vec<Machine>,
+    machines: Vec<Machine<'a>>,
     animations: Vec<String>,
-    /// `(name, xml)` of the new objects.
-    objects: Vec<(String, String)>,
+    /// The new ones. They may point to those of the game.
+    objects: Vec<NamedObject<'a>>,
 }
 
 /// A state machine of the game, and what it gets.
 #[derive(Debug)]
-struct Machine {
+struct Machine<'a> {
     name: &'static str,
-    states: Vec<String>,
+    states: Vec<Text<'a>>,
     /// For its wildcard transitions
-    transitions: Vec<Transition>,
+    transitions: Vec<Transition<'a>>,
 }
 
 /// What is added to the files of `actor`. The pairs of a human and a creature are also of the human.

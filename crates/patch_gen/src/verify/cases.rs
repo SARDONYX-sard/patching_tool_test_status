@@ -487,7 +487,7 @@ mod tests {
                 in_archive: false,
             }),
         };
-        graph::parse(&fnis::behavior("Sample", &CHARACTER, &[entry])).unwrap()
+        graph::parse(&fnis::behavior("Sample", &CHARACTER, &[entry]).unwrap()).unwrap()
     }
 
     #[test]

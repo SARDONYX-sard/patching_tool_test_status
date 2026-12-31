@@ -1,6 +1,6 @@
 //! File layout and placeholders for each patch syntax.
 
-use crate::actors::ActorFiles;
+use crate::{actors::ActorFiles, hkb::IdMacro};
 
 /// The variants of the format of Nemesis patches.
 ///
@@ -65,18 +65,11 @@ impl Syntax {
         }
     }
 
-    /// `$eventID[name]$`: the patcher writes the number of the event in the merged behavior.
-    pub(super) fn event_id(self, name: &str) -> String {
+    /// Of an event or variable: the patcher writes its number in the merged behavior.
+    pub(super) const fn id_macro(self) -> IdMacro {
         match self {
-            Self::Nemesis | Self::Pandora | Self::Ext => format!("$eventID[{name}]$"),
-            Self::Nemx => format!("$@EventID[{name}]$"),
-        }
-    }
-
-    pub(super) fn variable_id(self, name: &str) -> String {
-        match self {
-            Self::Nemesis | Self::Pandora | Self::Ext => format!("$variableID[{name}]$"),
-            Self::Nemx => format!("$@VariableID[{name}]$"),
+            Self::Nemesis | Self::Pandora | Self::Ext => IdMacro::Standard,
+            Self::Nemx => IdMacro::Nemx,
         }
     }
 

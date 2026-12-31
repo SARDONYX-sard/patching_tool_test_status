@@ -1,111 +1,100 @@
-use std::fmt::Write as _;
+use hkx::Object;
 
-use super::{close, open, param};
+use super::{Id, NamedObject, ObjectBuilder, Text};
 
 /// The variable that lets the motion of an animation (`animationdatasinglefile.txt`) move and turn the actor.
 /// Without it the AI and the player's keys do, and the motion is not used.
 pub const ANIMATION_DRIVEN: &str = "bAnimationDriven";
 
-/// The XML and its object ID travel together, including when written to separate patch files.
-#[derive(Debug)]
-pub struct NamedObject {
-    pub name: String,
-    pub xml: String,
-}
-
 /// A state uses the outer generator. Its modifier points at the variable binding set.
 #[derive(Debug)]
-pub struct AnimationDriven {
-    pub generator: NamedObject,
-    pub modifier: NamedObject,
-    pub bindings: NamedObject,
+pub struct AnimationDriven<'a> {
+    pub generator: NamedObject<'a>,
+    pub modifier: NamedObject<'a>,
+    pub bindings: NamedObject<'a>,
 }
 
 /// Wrap a clip or state machine so its active state drives a variable.
 /// Allocate IDs in serialization order using the caller's naming convention.
-#[must_use]
-pub fn animation_driven(
+pub fn animation_driven<'a>(
     mut next_name: impl FnMut() -> String,
     event: &str,
-    child: &str,
-    variable: &str,
-) -> AnimationDriven {
+    child: impl Into<Text<'a>>,
+    variable: Id<'a>,
+) -> Result<AnimationDriven<'a>, String> {
     let generator = next_name();
     let modifier = next_name();
     let bindings = next_name();
-    AnimationDriven {
-        generator: NamedObject { xml: modifier_generator(&generator, event, &modifier, child), name: generator },
-        modifier: NamedObject { xml: active_modifier(&modifier, event, &bindings), name: modifier },
-        bindings: NamedObject { xml: variable_bindings(&bindings, &[("bIsActive0", variable)]), name: bindings },
-    }
+
+    let outer = modifier_generator(event, modifier.clone(), child)?;
+    let active = active_modifier(event, bindings.clone())?;
+    let bound = variable_bindings([("bIsActive0", variable)])?;
+
+    Ok(AnimationDriven {
+        generator: NamedObject::new(generator, outer),
+        modifier: NamedObject::new(modifier, active),
+        bindings: NamedObject::new(bindings, bound),
+    })
 }
 
-fn modifier_generator(name: &str, event: &str, modifier: &str, child: &str) -> String {
-    let mut out = String::new();
-    open(&mut out, name, "hkbModifierGenerator", "0x1f81fae6");
-    param(&mut out, "variableBindingSet", "null");
-    param(&mut out, "userData", 1);
-    param(&mut out, "name", format_args!("{event}_MG"));
-    param(&mut out, "modifier", modifier);
-    param(&mut out, "generator", child);
-    close(&mut out);
-    out
+fn modifier_generator<'a>(event: &str, modifier: String, child: impl Into<Text<'a>>) -> Result<Object<'a>, String> {
+    let generator = ObjectBuilder::new("hkbModifierGenerator")?
+        .int("userData", 1)?
+        .text("name", format!("{event}_MG"))?
+        .pointer("modifier", Some(modifier.into()))?
+        .pointer("generator", Some(child.into()))?;
+    Ok(generator.build())
 }
 
-fn active_modifier(name: &str, event: &str, bindings: &str) -> String {
-    let mut out = String::new();
-    open(&mut out, name, "BSIsActiveModifier", "0xb0fde45a");
-    param(&mut out, "variableBindingSet", bindings);
-    param(&mut out, "userData", 2);
-    param(&mut out, "name", format_args!("{event}_IsActive"));
-    param(&mut out, "enable", "true");
-    for index in 0..5 {
-        param(&mut out, format_args!("bIsActive{index}"), "false");
-        param(&mut out, format_args!("bInvertActive{index}"), "false");
-    }
-    close(&mut out);
-    out
+fn active_modifier<'a>(event: &str, bindings: String) -> Result<Object<'a>, String> {
+    let modifier = ObjectBuilder::new("BSIsActiveModifier")?
+        .pointer("variableBindingSet", Some(bindings.into()))?
+        .int("userData", 2)?
+        .text("name", format!("{event}_IsActive"))?
+        .bool("enable", true)?;
+    Ok(modifier.build())
 }
 
-/// Fields of an object that a variable has the value of, or gets it from: `(field, index of the variable)`.
-#[must_use]
-pub fn variable_bindings(name: &str, bindings: &[(&str, &str)]) -> String {
-    let mut out = String::new();
-    open(&mut out, name, "hkbVariableBindingSet", "0x338ad4ff");
-    let _ = writeln!(out, xml_lines!(3 r#"<hkparam name="bindings" numelements="{}">"#), bindings.len());
-    for (field, variable) in bindings {
-        let _ = write!(
-            out,
-            xml_lines! {
-                4 "<hkobject>",
-                  5 r#"<hkparam name="memberPath">{field}</hkparam>"#,
-                  5 r#"<hkparam name="variableIndex">{variable}</hkparam>"#,
-                  5 r#"<hkparam name="bitIndex">-1</hkparam>"#,
-                  5 r#"<hkparam name="bindingType">BINDING_TYPE_VARIABLE</hkparam>"#,
-                4 "</hkobject>",
-            },
-            field = field,
-            variable = variable
-        );
-    }
-    out.push_str(xml_lines!(3 "</hkparam>",));
-    param(&mut out, "indexOfBindingToEnable", -1);
-    close(&mut out);
-    out
+/// Fields of an object that a variable has the value of, or gets it from: `(field, variable)`.
+pub fn variable_bindings<'a>(bindings: impl IntoIterator<Item = (&'a str, Id<'a>)>) -> Result<Object<'a>, String> {
+    let binding = |(field, variable)| {
+        let binding = ObjectBuilder::new("hkbVariableBindingSetBinding")?
+            .text("memberPath", field)?
+            .variable("variableIndex", variable)?
+            .int("bitIndex", -1)?
+            .names("bindingType", "BINDING_TYPE_VARIABLE")?;
+        Ok(binding.build())
+    };
+    let bindings = bindings.into_iter().map(binding).collect::<Result<Vec<_>, String>>()?;
+
+    let set = ObjectBuilder::new("hkbVariableBindingSet")?
+        .objects("bindings", bindings)?
+        .int("indexOfBindingToEnable", -1)?;
+    Ok(set.build())
 }
 
 #[cfg(test)]
 mod tests {
+    use hkx::Value;
+
     use super::*;
 
     #[test]
     fn wrapper_links_the_child_modifier_and_variable() {
         let mut names = 1..;
-        let driven = animation_driven(|| format!("#{}", names.next().unwrap()), "Wave", "#clip", "42");
+        let next = || format!("#{}", names.next().unwrap());
+        let driven = animation_driven(next, "Wave", "#clip", Id::Index(42)).unwrap();
+
+        let points_to = |object: &NamedObject<'_>, field: &str, name: &str| {
+            assert_eq!(object.object.get(field), Some(&Value::Named(name.to_owned().into())), "{field}");
+        };
         assert_eq!(driven.generator.name, "#1");
-        assert!(driven.generator.xml.contains(r#"name="generator">#clip<"#));
-        assert!(driven.generator.xml.contains(&format!(r#"name="modifier">{}<"#, driven.modifier.name)));
-        assert!(driven.modifier.xml.contains(&format!(r#"name="variableBindingSet">{}<"#, driven.bindings.name)));
-        assert!(driven.bindings.xml.contains(r#"name="variableIndex">42<"#));
+        points_to(&driven.generator, "generator", "#clip");
+        points_to(&driven.generator, "modifier", &driven.modifier.name);
+        points_to(&driven.modifier, "variableBindingSet", &driven.bindings.name);
+
+        let Some(Value::Array(bindings)) = driven.bindings.object.get("bindings") else { panic!("no bindings") };
+        let [Value::Struct(binding)] = bindings.as_slice() else { panic!("{bindings:?}") };
+        assert!(binding.contains(&Value::I32(42)), "{binding:?}");
     }
 }

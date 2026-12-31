@@ -1,89 +1,59 @@
-use std::fmt::Write as _;
+use hkx::Object;
 
-use super::{close, open, param};
+use super::{Id, ObjectBuilder, Text};
 
-/// The fields of a state besides its generator.
+/// The fields of a state besides its generator: names of objects.
 #[derive(Debug, Clone, Default)]
 pub struct StateEvents<'a> {
     /// `hkbStateMachineEventPropertyArray`s, sent on entering and leaving.
-    pub enter: Option<&'a str>,
-    pub exit: Option<&'a str>,
+    pub enter: Option<Text<'a>>,
+    pub exit: Option<Text<'a>>,
     /// `hkbStateMachineTransitionInfoArray` of the state itself.
-    pub transitions: Option<&'a str>,
+    pub transitions: Option<Text<'a>>,
 }
 
-#[must_use]
-pub fn state_info(name: &str, state_name: &str, state_id: i32, generator: &str) -> String {
-    state_info_with(name, state_name, state_id, generator, &StateEvents::default())
-}
-
-#[must_use]
-pub fn state_info_with(
-    name: &str,
-    state_name: &str,
+pub fn state_info<'a>(
+    state_name: impl Into<Text<'a>>,
     state_id: i32,
-    generator: &str,
-    events: &StateEvents<'_>,
-) -> String {
-    let mut out = String::new();
-    open(&mut out, name, "hkbStateMachineStateInfo", "0xed7f9d0");
-    param(&mut out, "variableBindingSet", "null");
-    out.push_str(xml_lines!(3 r#"<hkparam name="listeners" numelements="0"></hkparam>"#,));
-    param(&mut out, "enterNotifyEvents", events.enter.unwrap_or("null"));
-    param(&mut out, "exitNotifyEvents", events.exit.unwrap_or("null"));
-    param(&mut out, "transitions", events.transitions.unwrap_or("null"));
-    param(&mut out, "generator", generator);
-    param(&mut out, "name", state_name);
-    param(&mut out, "stateId", state_id);
-    param(&mut out, "probability", "1.000000");
-    param(&mut out, "enable", "true");
-    close(&mut out);
-    out
+    generator: impl Into<Text<'a>>,
+    events: StateEvents<'a>,
+) -> Result<Object<'a>, String> {
+    let state = ObjectBuilder::new("hkbStateMachineStateInfo")?
+        .pointer("enterNotifyEvents", events.enter)?
+        .pointer("exitNotifyEvents", events.exit)?
+        .pointer("transitions", events.transitions)?
+        .pointer("generator", Some(generator.into()))?
+        .text("name", state_name)?
+        .int("stateId", state_id)?
+        .real("probability", 1.0)?
+        .bool("enable", true)?;
+    Ok(state.build())
 }
 
-#[must_use]
-pub fn state_machine(
-    name: &str,
-    machine_name: &str,
+/// `states`, `wildcards` and `bindings` are names of objects.
+pub fn state_machine<'a>(
+    machine_name: impl Into<Text<'a>>,
     start_state_id: i32,
-    states: &[String],
-    wildcards: Option<&str>,
-    bindings: Option<&str>,
-) -> String {
-    let mut out = String::new();
-    open(&mut out, name, "hkbStateMachine", "0x816c1dcb");
-    param(&mut out, "variableBindingSet", bindings.unwrap_or("null"));
-    param(&mut out, "userData", 0);
-    param(&mut out, "name", machine_name);
-    out.push_str(xml_lines! {
-        3 r#"<hkparam name="eventToSendWhenStateOrTransitionChanges">"#,
-          4 "<hkobject>",
-            5 r#"<hkparam name="id">-1</hkparam>"#,
-            5 r#"<hkparam name="payload">null</hkparam>"#,
-          4 "</hkobject>",
-        3 "</hkparam>",
-    });
-    param(&mut out, "startStateChooser", "null");
-    param(&mut out, "startStateId", start_state_id);
-    for field in [
-        "returnToPreviousStateEventId",
-        "randomTransitionEventId",
-        "transitionToNextHigherStateEventId",
-        "transitionToNextLowerStateEventId",
-        "syncVariableIndex",
-    ] {
-        param(&mut out, field, -1);
-    }
-    param(&mut out, "wrapAroundStateId", "false");
-    param(&mut out, "maxSimultaneousTransitions", 32);
-    param(&mut out, "startStateMode", "START_STATE_MODE_DEFAULT");
-    param(&mut out, "selfTransitionMode", "SELF_TRANSITION_MODE_NO_TRANSITION");
-    let _ = writeln!(out, xml_lines!(3 r#"<hkparam name="states" numelements="{}">"#), states.len());
-    for state in states {
-        let _ = writeln!(out, xml_lines!(4 "{state}"), state = state);
-    }
-    out.push_str(xml_lines!(3 "</hkparam>",));
-    param(&mut out, "wildcardTransitions", wildcards.unwrap_or("null"));
-    close(&mut out);
-    out
+    states: Vec<Text<'a>>,
+    wildcards: Option<Text<'a>>,
+    bindings: Option<Text<'a>>,
+) -> Result<Object<'a>, String> {
+    let no_event = ObjectBuilder::new("hkbEvent")?.event("id", Id::Index(-1))?.build();
+
+    let machine = ObjectBuilder::new("hkbStateMachine")?
+        .pointer("variableBindingSet", bindings)?
+        .text("name", machine_name)?
+        .object("eventToSendWhenStateOrTransitionChanges", no_event)?
+        .int("startStateId", start_state_id)?
+        .int("returnToPreviousStateEventId", -1)?
+        .int("randomTransitionEventId", -1)?
+        .int("transitionToNextHigherStateEventId", -1)?
+        .int("transitionToNextLowerStateEventId", -1)?
+        .int("syncVariableIndex", -1)?
+        .int("maxSimultaneousTransitions", 32)?
+        .names("startStateMode", "START_STATE_MODE_DEFAULT")?
+        .names("selfTransitionMode", "SELF_TRANSITION_MODE_NO_TRANSITION")?
+        .pointers("states", states)?
+        .pointer("wildcardTransitions", wildcards)?;
+    Ok(machine.build())
 }

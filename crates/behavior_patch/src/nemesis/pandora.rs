@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use super::{Edits, Game, Machine, ModInfo, Syntax, Templates, by_actor, edits::Builder, stem};
 use crate::{
     Addition, Files,
-    hkb::{self, xml_lines},
+    hkb::{self, IdMacro, xml_lines},
 };
 
 /// A mod of Pandora: `Pandora_Engine/mod/<code>/info.xml` and `patches/<behavior>.xml`.
@@ -33,15 +33,15 @@ pub fn pandora_mod(info: &ModInfo<'_>, additions: &[Addition], game: &Game) -> R
         let templates = game.templates(actor)?;
         let edits = builder.edits_of(actor, templates, &additions)?;
 
-        let patch = master_patch(templates, &edits)?;
-        files.insert(format!("{root}/patches/{}.xml", stem(actor.master)), patch.into_bytes());
-
         if !edits.animations.is_empty() {
             let patch = character_patch(templates, &edits);
             for (character, _) in &templates.characters {
                 files.insert(format!("{root}/patches/{character}.xml"), patch.as_bytes().to_vec());
             }
         }
+
+        let patch = master_patch(templates, edits)?;
+        files.insert(format!("{root}/patches/{}.xml", stem(actor.master)), patch.into_bytes());
     }
 
     Ok(files)
@@ -64,7 +64,7 @@ fn info_xml(info: &ModInfo<'_>) -> String {
     )
 }
 
-fn character_patch(templates: &Templates, edits: &Edits) -> String {
+fn character_patch(templates: &Templates, edits: &Edits<'_>) -> String {
     let body = hkb::strings(&edits.animations, 2);
     format!(
         xml_lines! {
@@ -78,28 +78,29 @@ fn character_patch(templates: &Templates, edits: &Edits) -> String {
     )
 }
 
-fn master_patch(templates: &Templates, edits: &Edits) -> Result<String, String> {
+fn master_patch(templates: &Templates, edits: Edits<'_>) -> Result<String, String> {
     let mut patch = String::from("<patch>\n");
 
-    append_events(&mut patch, templates, edits);
-    append_transitions(&mut patch, templates, &edits.machines)?;
+    append_events(&mut patch, templates, &edits);
 
-    for Machine { name, states, .. } in &edits.machines {
-        let _ = writeln!(patch, "\t<Append path=\"{name}/states\">{}</Append>", states.join(" "));
+    let mut states = String::new();
+    for machine in &edits.machines {
+        let name = machine.name;
+        let _ = writeln!(states, "\t<Append path=\"{name}/states\">{}</Append>", machine.states.join(" "));
     }
+    append_transitions(&mut patch, templates, edits.machines)?;
+    patch.push_str(&states);
 
     patch.push_str("\t<Insert path=\"\">\n");
-    for (_, xml) in &edits.objects {
-        for line in xml.lines() {
-            let _ = writeln!(patch, "{}", line.strip_prefix('\t').unwrap_or(line));
-        }
+    for object in &edits.objects {
+        hkb::write_object(&mut patch, object, IdMacro::Standard, 1)?;
     }
     patch.push_str("\t</Insert>\n</patch>\n");
 
     Ok(patch)
 }
 
-fn append_events(patch: &mut String, templates: &Templates, edits: &Edits) {
+fn append_events(patch: &mut String, templates: &Templates, edits: &Edits<'_>) {
     let _ = write!(
         patch,
         xml_lines! {
@@ -117,7 +118,7 @@ fn append_events(patch: &mut String, templates: &Templates, edits: &Edits) {
     );
 }
 
-fn append_transitions(patch: &mut String, templates: &Templates, machines: &[Machine]) -> Result<(), String> {
+fn append_transitions(patch: &mut String, templates: &Templates, machines: Vec<Machine<'_>>) -> Result<(), String> {
     for machine in machines {
         if machine.transitions.is_empty() {
             continue;
@@ -126,10 +127,8 @@ fn append_transitions(patch: &mut String, templates: &Templates, machines: &[Mac
         let target = templates.wildcards(machine.name)?;
         let _ = writeln!(patch, xml_lines!(1 r#"<Append path="{}/transitions">"#), target);
 
-        for transition in &machine.transitions {
-            for line in hkb::transition(transition).lines() {
-                let _ = writeln!(patch, xml_lines!(2 "{}"), line);
-            }
+        for transition in machine.transitions {
+            hkb::write_element(patch, &hkb::transition(transition)?, IdMacro::Standard, 6)?;
         }
 
         patch.push_str(xml_lines!(1 "</Append>",));
