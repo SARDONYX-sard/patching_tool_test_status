@@ -97,7 +97,14 @@ pub fn parse(text: &str) -> Result<Vec<Case<'_>>, String> {
         .enumerate()
         .map(|(i, row)| {
             let invalid = || format!("cases.tsv:{}", i.saturating_add(2));
-            let fields: [&str; 22] = row.split('\t').collect::<Vec<_>>().try_into().map_err(|_| invalid())?;
+            let mut columns = row.split('\t');
+            let mut fields = [""; 22];
+            for column in &mut fields {
+                *column = columns.next().ok_or_else(invalid)?;
+            }
+            if columns.next().is_some() {
+                return Err(invalid());
+            }
             let case = Case::new(
                 &fields,
                 fields[10].parse().map_err(|_| invalid())?,
@@ -196,28 +203,28 @@ impl Case<'_> {
     fn actor(&self, f: &Files, a: &Actor<'_>, target: &str, first: bool, out: &mut Vec<Check>) {
         let d = &self.details;
         let graph = f.graphs.get(target);
-        let mut event = self.start.to_owned();
-        if first {
-            event = format!("pa_{event}");
-        }
+        let paired = first.then(|| format!("pa_{}", self.start));
+        let event = paired.as_deref().unwrap_or(self.start);
         a.check_reference(f, target, out);
         if graph.is_none() {
             out.push(missing(target));
         }
+        let step_count = d.events.split(';').count();
+        let mut objects = d.objects.split(';');
         let mut prev = None;
         for (i, (step, path)) in d.events.split(';').zip(d.paths.split(';')).enumerate() {
-            let start = if i == 0 { &event } else { step };
-            let last = i.saturating_add(1) == d.events.split(';').count();
+            let start = if i == 0 { event } else { step };
+            let last = i.saturating_add(1) == step_count;
+            let object = objects.next();
             let expected = key(path);
             let mut clip_name = d.clip;
             if let Some(g) = graph {
                 let route = route(g, start, &expected, prev);
-                if let Some((states, id)) = route.found.as_ref() {
+                if let Some((states, id)) = route.found {
                     let clip = &g.clips[id];
                     clip_name = &clip.name;
-                    prev = Some(*states);
-                    let object =
-                        if self.pair() && !first { d.second } else { d.objects.split(';').nth(i).unwrap_or_default() };
+                    prev = Some(states);
+                    let object = if self.pair() && !first { d.second } else { object.unwrap_or_default() };
                     if !object.is_empty()
                         && !states
                             .iter()
@@ -384,15 +391,15 @@ impl Actor<'_> {
 }
 
 struct Outcome<'a> {
-    found: Option<(&'a [String], String)>,
+    found: Option<(&'a [String], &'a String)>,
     check: Check,
 }
 fn route<'a>(g: &'a Graph, event: &str, path: &str, prev: Option<&[String]>) -> Outcome<'a> {
     let mut alternate = None;
     let mut wrong_event = None;
     let mut conditional = None;
-    let mut candidates = vec![];
-    for r in &g.routes {
+    let mut candidate = None;
+    'routes: for r in &g.routes {
         let matches = r.event.eq_ignore_ascii_case(event);
         if matches && prev.is_none() && !r.source_reachable {
             conditional = Some(Check::unknown(Key::VerifyConditional, event).at(&r.table));
@@ -418,17 +425,23 @@ fn route<'a>(g: &'a Graph, event: &str, path: &str, prev: Option<&[String]>) -> 
             {
                 continue;
             }
-            candidates.push((r, id, clip));
+            // Keep the first match on ties. An unconditional route always wins.
+            if candidate.is_none() || !r.conditional {
+                candidate = Some((r, id, clip));
+                if !r.conditional {
+                    break 'routes;
+                }
+            }
         }
     }
-    if let Some((r, id, c)) = candidates.into_iter().min_by_key(|(r, _, _)| r.conditional) {
+    if let Some((r, id, c)) = candidate {
         let detail = format!("{event} → {} → {id} ({})", r.state, c.name);
         let check = if r.conditional {
             Check::unknown(Key::VerifyConditional, detail)
         } else {
             Check::pass(Key::VerifyRoute, detail)
         };
-        return Outcome { found: Some((&r.nested_states, id.clone())), check: check.at(&r.table) };
+        return Outcome { found: Some((&r.nested_states, id)), check: check.at(&r.table) };
     }
     let check = conditional.or(alternate).or(wrong_event).unwrap_or_else(|| {
         if !has(&g.events, event) {
@@ -475,6 +488,29 @@ mod tests {
             }),
         };
         graph::parse(&fnis::behavior("Sample", &CHARACTER, &[entry])).unwrap()
+    }
+
+    #[test]
+    fn reject_both_short_and_long_rows() {
+        for count in [21, 23] {
+            let fields = vec!["true"; count].join("	");
+            let table = format!(
+                "{HEADER}
+{fields}"
+            );
+            assert_eq!(parse(&table).unwrap_err(), "cases.tsv:2");
+        }
+    }
+
+    #[test]
+    fn unconditional_route_wins_over_an_earlier_conditional_match() {
+        let mut graph = sample();
+        let mut edge = sample().routes.into_iter().find(|r| r.event == "Wave").unwrap();
+        edge.conditional = true;
+        edge.nested_states = vec!["conditional".into()];
+        graph.routes.insert(0, edge);
+        let result = route(&graph, "Wave", "animations/sample/wave.hkx", None);
+        assert!(!result.found.unwrap().0.iter().any(|id| id == "conditional"));
     }
 
     #[test]

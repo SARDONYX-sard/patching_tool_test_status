@@ -1,6 +1,6 @@
 //! From the JSON file of a mod to the files of each format.
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     path::{Path, PathBuf},
 };
 
@@ -11,7 +11,8 @@ use behavior_patch::{
     hkx_io, nemesis,
 };
 
-use super::mod_file::{Format, Item, ItemType, ModFile, MotionDef, SentDef, StepDef};
+mod validate;
+use super::mod_file::{Format, Item, ItemType, ModFile, MotionDef, SentDef};
 
 /// A mod, ready to be written.
 pub struct Generator {
@@ -78,166 +79,10 @@ impl Generator {
         let items = self.file.animations.iter().enumerate();
         items.filter(move |(_, item)| item.formats.as_ref().is_none_or(|only| only.contains(&format))).map(
             |(index, item)| {
-                let event = steps_of(item).first().map_or_default(|step| step.event.clone());
+                let event = steps_of(item).next().map_or("", |step| step.event);
                 (item, format!("animations[{index}] `{event}`"))
             },
         )
-    }
-
-    /// Those of the whole file.
-    fn problems(&self) -> Vec<String> {
-        let ModFile { name, author, code, formats, .. } = &self.file;
-        let mut problems = Vec::new();
-        let mut check = |ok: bool, what: String| {
-            if !ok {
-                problems.push(what);
-            }
-        };
-        let is_line = |text: &str| !text.contains(char::is_control);
-        check(is_line(name) && is_line(author), "`name`, `author`: must be one line".to_owned());
-        check(!formats.is_empty(), "`formats`: there is none".to_owned());
-        let is_word = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric());
-        check(
-            is_word(code) && (4..=6).contains(&code.len()) && code != "vanilla",
-            format!("`code`: `{code}` must have 4 to 6 letters or digits, as Nemesis wants it"),
-        );
-        let namespace = self.namespace();
-        let is_name = !namespace.is_empty() && namespace.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c));
-        check(is_name, format!("`namespace`: `{namespace}` may have letters, digits, `_` and `-`"));
-
-        let fnis_only = !self.file.variables.is_empty() || !self.file.alternates.is_empty();
-        check(
-            !fnis_only || formats.contains(&Format::Fnis),
-            "`variables`, `alternates`: only the format `fnis` has them".to_owned(),
-        );
-        let variables = self.file.variables.iter().map(|one| (&one.actors, &one.name));
-        for (actors, word) in variables.chain(self.file.alternates.iter().map(|one| (&one.actors, &one.prefix))) {
-            check(is_token(word), format!("`{word}`: no spaces, and only ASCII"));
-            for actor in actors {
-                if let Err(what) = self.actor(actor) {
-                    check(false, format!("`{word}`: {what}"));
-                }
-            }
-        }
-        for group in self.file.alternates.iter().flat_map(|one| &one.groups) {
-            check(is_token(&group.name), format!("`{}`: no spaces, and only ASCII", group.name));
-            for file in &group.files {
-                check(is_relative(file), format!("`{file}`: not a path in the folder of the mod"));
-            }
-        }
-
-        // An event starts one animation of an actor.
-        for &format in formats {
-            let mut known = HashSet::new();
-            for (item, item_name) in self.items(format) {
-                for (actor, step) in
-                    item.actors.iter().flat_map(|actor| steps_of(item).into_iter().map(move |s| (actor, s)))
-                {
-                    let is_new = known.insert((actor, step.event.to_ascii_lowercase()));
-                    check(is_new, format!("{item_name}: `{actor}` has the event `{}` twice", step.event));
-                }
-            }
-        }
-        problems
-    }
-
-    /// Those of an animation in a format. A format never leaves out something silently.
-    fn problems_in(&self, format: Format, item: &Item) -> Vec<String> {
-        let mut problems = Vec::new();
-        let mut check = |ok: bool, what: &str| {
-            if !ok {
-                problems.push(what.to_owned());
-            }
-        };
-        let in_format = |what: &str| format!("{what}. Leave the format `{}` out with `formats`", format.name());
-        let is_fnis = format == Format::Fnis;
-        let is_pair = matches!(item.kind, ItemType::Paired | ItemType::KillMove);
-        let is_play = item.kind == ItemType::Play;
-        let steps = steps_of(item);
-
-        let is_single = item.event.is_some() && (item.file.is_some() != item.path.is_some()) && item.steps.is_empty();
-        let is_list = item.event.is_none() && item.file.is_none() && item.path.is_none() && !item.steps.is_empty();
-        check(is_single || is_list, "needs `event` with either `file` or `path`, or else `steps`");
-        check(
-            steps.len() < 2 || !(is_play || is_pair || item.kind == ItemType::OffsetArm),
-            "this type has one animation, not `steps`",
-        );
-        check(!item.actors.is_empty(), "`actors`: there is none");
-        for text in
-            steps.iter().map(|step| &step.event).chain(item.sends.iter().map(|sent| &sent.event)).chain(&item.clip)
-        {
-            check(is_token(text), &format!("`{text}`: no spaces, commas or slashes, and only ASCII"));
-        }
-        for text in item.sends.iter().filter_map(|sent| sent.payload.as_ref()).chain(&item.object) {
-            check(is_token(text), &format!("`{text}`: no spaces, and only ASCII"));
-        }
-        if item.object.is_some() {
-            check(is_play || item.kind == ItemType::Chair, "`object`: only for `play` and `chair`");
-        }
-        for file in steps.iter().map(|step| &step.file).chain(&item.path) {
-            check(is_relative(file), &format!("`{file}`: a path without spaces, that ends with .hkx"));
-        }
-        check(item.register || item.path.is_some(), "`register`: false is only for a `path`");
-        check(!is_pair || item.path.is_none() || item.register, "`register`: a pair needs it");
-        check(is_play || item.motion.is_none(), "`motion`: only for `play`");
-        check(is_play || item.clip.is_none(), "`clip`: only for `play`");
-        let times = item.sends.iter().map(|sent| sent.time);
-        let motion = item
-            .motion
-            .iter()
-            .flat_map(|motion| motion.moves.iter().map(|one| one.time).chain(motion.turns.iter().map(|one| one.time)));
-        let rises = |times: Vec<f32>| times.is_sorted_by(|a, b| a < b);
-        if let Some(motion) = &item.motion {
-            let in_order = rises(motion.moves.iter().map(|one| one.time).collect())
-                && rises(motion.turns.iter().map(|one| one.time).collect());
-            check(in_order, "`motion`: each `time` must be later than the one before");
-        }
-        let duration = item.duration.unwrap_or(f32::MAX);
-        check(duration > 0.0, "`duration`: must be more than 0");
-        check(
-            times.chain(motion).all(|time| (0.0..=duration).contains(&time)),
-            "a `time` is not within the `duration`",
-        );
-
-        if is_fnis {
-            check(
-                item.path.as_deref().is_none_or(|path| list_file(path).is_some()),
-                &in_format("`path`: FNIS plays only files in `Animations`"),
-            );
-            check(item.sends.iter().all(|sent| sent.payload.is_none()), &in_format("`payload`: an FNIS list has none"));
-        } else {
-            check(is_play || is_pair, &in_format("this type is only in FNIS"));
-            check(item.object.is_none() || is_play, &in_format("`object`: only for `play`"));
-        }
-        if format == Format::Pandora {
-            check(!is_pair, &in_format("a Pandora patch cannot have animations of two actors"));
-            check(item.motion.is_none(), &in_format("`motion`: a Pandora patch cannot have it"));
-        }
-        if format == Format::Nemx {
-            check(
-                item.motion.is_none() || item.register,
-                &in_format("`motion`: an animation of the game has one already, of the same number"),
-            );
-        }
-        for name in &item.actors {
-            let actor = match self.actor(name) {
-                Ok(actor) => actor,
-                Err(what) => {
-                    check(false, &what);
-                    continue;
-                }
-            };
-            check(!is_pair || is_fnis || actor.pairs.is_some(), &in_format(&format!("`{name}` has no pairs")));
-            let is_nemesis = matches!(format, Format::Nemesis | Format::PandoraNemesis);
-            check(
-                !is_nemesis || actor.nemesis_knows_characters || !item.register,
-                &in_format(&format!(
-                    "Nemesis cannot add animations to `{name}`: use `nemesis_ext`, or a `path` that the game has with \
-                     `register: false`"
-                )),
-            );
-        }
-        problems
     }
 
     /// `game`: the folder of the game, its archive or the unpacked `meshes`. Default: the installed one. All formats but
@@ -269,13 +114,12 @@ impl Generator {
             for actor in item.actors.iter().map(|actor| self.actor(actor)) {
                 let actor = actor?;
                 let animation = self.list_animation(item, actor).map_err(|error| format!("{name}: {error}"))?;
-                let event = animation.steps.first().map_or_default(|step| step.event.clone());
-                let is_pair = matches!(animation.kind, ListKind::Paired | ListKind::KillMove);
-                add(actor, &event, What::Animation(animation.clone()));
-                // The first actor of a pair is a human.
-                if is_pair && !actor.is_character() {
-                    add(&CHARACTER, &event, What::Animation(animation));
+                let event = steps_of(item).next().map_or("", |step| step.event);
+                // Only a creature pair needs a second owned copy for the human list.
+                if matches!(animation.kind, ListKind::Paired | ListKind::KillMove) && !actor.is_character() {
+                    add(&CHARACTER, event, What::Animation(animation.clone()));
                 }
+                add(actor, event, What::Animation(animation));
             }
         }
         for alternate in &self.file.alternates {
@@ -309,12 +153,12 @@ impl Generator {
         // Only the lines of pairs have it.
         let is_pair = matches!(kind, ListKind::Paired | ListKind::KillMove);
         let duration = if is_pair { self.duration(item, actor)? } else { item.duration.unwrap_or_default() };
-        let steps = steps_of(item).into_iter().enumerate();
-        let steps = steps.map(|(index, StepDef { event, file })| Step {
-            event,
-            file: item.path.as_deref().and_then(list_file).unwrap_or(file),
+        let steps = steps_of(item).enumerate();
+        let steps = steps.map(|(index, StepRef { event, file })| Step {
+            event: event.to_owned(),
+            file: item.path.as_deref().and_then(list_file).unwrap_or_else(|| file.to_owned()),
             // Of a chair, only the first animation has it.
-            object: item.object.clone().filter(|_| index == 0),
+            object: item.object.as_ref().filter(|_| index == 0).cloned(),
             ..Step::default()
         });
         Ok(Animation {
@@ -363,8 +207,7 @@ impl Generator {
     }
 
     fn addition(&self, item: &Item, actor: &'static ActorFiles) -> Result<Addition, String> {
-        let steps = steps_of(item);
-        let step = steps.first().ok_or("no animation")?;
+        let step = steps_of(item).next().ok_or("no animation")?;
         let animation = match &item.path {
             Some(path) => path.replace('/', "\\"),
             None => fnis::animation_path(self.namespace(), &step.file.replace('/', "\\")),
@@ -374,10 +217,10 @@ impl Generator {
         Ok(match item.kind {
             ItemType::Paired | ItemType::KillMove => {
                 let kind = if item.kind == ItemType::Paired { PairKind::Paired } else { PairKind::KillMove };
-                Addition::Pair(Pair { second: actor, kind, event: step.event.clone(), animation, duration, sends })
+                Addition::Pair(Pair { second: actor, kind, event: step.event.to_owned(), animation, duration, sends })
             }
             _ => {
-                let mut play = Play::new(actor, &step.event, &animation, duration);
+                let mut play = Play::new(actor, step.event, &animation, duration);
                 if let Some(clip) = &item.clip {
                     play.clip.clone_from(clip);
                 }
@@ -395,8 +238,8 @@ impl Generator {
         if let Some(duration) = item.duration {
             return Ok(duration);
         }
-        let steps = steps_of(item);
-        let file = steps.last().filter(|_| item.path.is_none()).and_then(|step| self.find(actor, &step.file));
+        let file =
+            steps_of(item).next_back().filter(|_| item.path.is_none()).and_then(|step| self.find(actor, step.file));
         let file = file.ok_or("needs `duration`, or its `file` in `source`")?;
         let duration = hkx_io::animation_duration(&file)?;
         if item.sends.iter().any(|sent| sent.time > duration) {
@@ -418,10 +261,9 @@ impl Generator {
         let mut wanted = Vec::new();
         for (item, _) in self.items(format).filter(|(item, _)| item.path.is_none()) {
             let is_pair = matches!(item.kind, ItemType::Paired | ItemType::KillMove);
-            for (actor, step) in item.actors.iter().flat_map(|a| steps_of(item).into_iter().map(move |step| (a, step)))
-            {
+            for (actor, step) in item.actors.iter().flat_map(|a| steps_of(item).map(move |step| (a, step))) {
                 let actor = self.actor(actor)?;
-                wanted.push((actor, actor.folder, step.file.clone()));
+                wanted.push((actor, actor.folder, step.file));
                 // Both actors have the file.
                 if is_pair && !actor.is_character() {
                     wanted.push((actor, CHARACTER.folder, step.file));
@@ -433,12 +275,12 @@ impl Generator {
                 for actor in &alternate.actors {
                     let actor = self.actor(actor)?;
                     let names = alternate.groups.iter().flat_map(|group| &group.files);
-                    wanted.extend(names.map(|file| (actor, actor.folder, file.clone())));
+                    wanted.extend(names.map(|file| (actor, actor.folder, file.as_str())));
                 }
             }
         }
         for (actor, folder, file) in wanted {
-            let path = self.find(actor, &file).ok_or_else(|| {
+            let path = self.find(actor, file).ok_or_else(|| {
                 let source = self.source.clone().unwrap_or_default();
                 format!("no `{file}` in {}, nor in its folder `{}`", source.display(), actor.name)
             })?;
@@ -453,17 +295,19 @@ impl Generator {
     }
 }
 
-/// `steps`, or the one of `event`. The file of a `path` is empty.
-fn steps_of(item: &Item) -> Vec<StepDef> {
-    match &item.event {
-        Some(event) => {
-            let file = item.file.clone().or_else(|| item.path.clone()).unwrap_or_default();
-            vec![StepDef { event: event.clone(), file }]
-        }
-        None => item.steps.clone(),
-    }
+/// Borrow one inline step or the declared sequence. Only the output format needs owned strings.
+struct StepRef<'a> {
+    event: &'a str,
+    file: &'a str,
 }
-
+fn steps_of(item: &Item) -> impl DoubleEndedIterator<Item = StepRef<'_>> {
+    let inline = item
+        .event
+        .as_deref()
+        .map(|event| StepRef { event, file: item.file.as_deref().or(item.path.as_deref()).unwrap_or_default() });
+    let sequence = if inline.is_some() { &[][..] } else { item.steps.as_slice() };
+    inline.into_iter().chain(sequence.iter().map(|step| StepRef { event: &step.event, file: &step.file }))
+}
 /// A path of the game as a line of a list has it, from the folder of the mod: `Animations\mt_idle.hkx` ->
 /// `..\mt_idle.hkx`.
 fn list_file(path: &str) -> Option<String> {
@@ -472,30 +316,22 @@ fn list_file(path: &str) -> Option<String> {
     folder.eq_ignore_ascii_case("animations").then(|| format!("..\\{file}"))
 }
 
-/// Can it be a word in a line of an FNIS list, in XML, and in the name of a file?
-fn is_token(text: &str) -> bool {
-    !text.is_empty() && text.chars().all(|c| c.is_ascii_graphic() && !r#"<>&"',/\:*?|$#"#.contains(c))
-}
-
-/// Does it stay in the folder it is in?
-fn is_relative(file: &str) -> bool {
-    let mut parts = file.split(['/', '\\']);
-    file.to_ascii_lowercase().ends_with(".hkx") && parts.all(|part| part != ".." && part != "." && is_token(part))
-}
-
 /// Far from the ids of the game and of FNIS, and most likely not that of another mod: there are 65536, each with room
 /// for 4096 states.
 fn first_state_id(code: &str) -> i32 {
     // FNV-1a
     let hash = code.bytes().fold(0x811c_9dc5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193));
     let [low, high, ..] = hash.to_le_bytes();
-    let [a, b] = u16::from_le_bytes([low, high]).rotate_left(4).to_be_bytes();
-    // 0x4aaa_a000
-    i32::from_be_bytes([0x40 | (b & 0x0f), a, b & 0xf0, 0])
+    // The low 16 bits select the block. Leave the low 12 bits free for 4096 states.
+    // For example, block 0xABCD starts at 0x4ABC_D000.
+    let block = i32::from(u16::from_le_bytes([low, high]));
+    0x4000_0000 | (block << 12)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use crate::generate::{EXAMPLE, mod_file::ActorDef};
 

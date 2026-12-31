@@ -58,6 +58,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         writeln!(file, "Self::{variant},")?;
     }
     writeln!(file, "];")?;
+    // Variant names and dotted paths sort differently. Keep Key::ALL stable.
+    let mut paths: Vec<_> = keys.iter().collect();
+    paths.sort_unstable_by_key(|(_, (path, _))| path);
+    writeln!(file, "const BY_PATH: &[Self] = &[")?;
+    for (variant, _) in paths {
+        writeln!(file, "Self::{variant},")?;
+    }
+    writeln!(file, "];")?;
     writeln!(file, "#[allow(clippy::too_many_lines, reason = \"one generated arm per translation key\")]")?;
     writeln!(file, "const fn entry(self) -> Entry {{ match self {{")?;
     for (variant, (path, english)) in &keys {

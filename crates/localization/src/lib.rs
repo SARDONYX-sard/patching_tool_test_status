@@ -3,6 +3,9 @@ use std::{collections::HashMap, fs, path::Path};
 
 use serde_json::Value;
 
+mod catalog;
+use catalog::load;
+
 include!(concat!(env!("OUT_DIR"), "/keys.rs"));
 
 struct Entry {
@@ -45,8 +48,7 @@ impl Locale {
             let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
             let json: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
             let mut translations = HashMap::new();
-            let keys = Key::ALL.iter().map(|k| (k.path(), *k)).collect();
-            load(&json, "", &keys, &mut translations)?;
+            load(json, &mut String::new(), &mut translations)?;
             Ok(Self { name: path.file_stem().unwrap_or_default().to_string_lossy().into_owned(), translations })
         };
         read().map_err(|e: String| format!("{}: {e}", path.display()))
@@ -63,41 +65,18 @@ impl Locale {
     }
 }
 
-fn load(json: &Value, prefix: &str, keys: &HashMap<&str, Key>, out: &mut HashMap<Key, String>) -> Result<(), String> {
-    let map = json.as_object().ok_or_else(|| format!("expected object at {prefix}"))?;
-    for (name, value) in map {
-        let path = format!("{prefix}{name}");
-        if name.contains('.') {
-            return Err(format!("use nested keys at {path}"));
-        }
-        if let Some(&key) = keys.get(path.as_str()) {
-            let text = value.as_str().ok_or_else(|| format!("expected string at {path}"))?;
-            if text.matches("{}").count() != key.english().matches("{}").count() {
-                return Err(format!("placeholder count differs at {path}"));
-            }
-            out.insert(key, text.into());
-        } else if value.is_object() && keys.keys().any(|k| k.strip_prefix(&path).is_some_and(|s| s.starts_with('.'))) {
-            load(value, &format!("{path}."), keys, out)?;
-        } else {
-            return Err(format!("unknown translation key {path}"));
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn partial_translation_preserves_english_and_placeholders() {
-        let keys = Key::ALL.iter().map(|key| (key.path(), *key)).collect();
         let mut locale = Locale::english();
         let partial = serde_json::json!({"test_mod":{"motion":{"wave":"手を振る"}}});
-        load(&partial, "", &keys, &mut locale.translations).unwrap();
+        load(partial, &mut String::new(), &mut locale.translations).unwrap();
         assert_eq!(locale.get(Key::TestModMotionWave), "手を振る");
         assert_eq!(locale.get(Key::CommonReset), "Reset");
         let bad = serde_json::json!({"common":{"only":"missing placeholder"}});
-        assert!(load(&bad, "", &keys, &mut locale.translations).is_err());
+        assert!(load(bad, &mut String::new(), &mut locale.translations).is_err());
     }
 
     #[test]

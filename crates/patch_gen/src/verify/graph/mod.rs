@@ -113,93 +113,9 @@ fn indexed(names: &[String], id: &str) -> Option<String> {
     names.get(id.parse::<usize>().ok()?).cloned()
 }
 
-impl Graph {
-    fn transitions(&mut self, objects: &Objects<'_>, machine: Xml<'_>) {
-        let first = self.routes.len();
-        let mut states = HashMap::new();
-        let mut tables = vec![(field(machine, "wildcardTransitions"), None)];
-        for id in field(machine, "states").split_whitespace() {
-            if let Some(state) = objects.get(id) {
-                let target = field(state, "stateId");
-                if states.insert(target, id).is_some() {
-                    self.issues.push(Check::unknown(Key::VerifyDuplicateState, target).at(id));
-                }
-                tables.push((field(state, "transitions"), Some(id.to_owned())));
-            }
-        }
-        for (id, source) in tables {
-            let Some(table) = objects.get(id) else { continue };
-            for t in items(table, "transitions") {
-                let flags = field(t, "flags");
-                if flags.split('|').any(|s| s.trim() == "FLAG_DISABLED") {
-                    continue;
-                }
-                let event_id = field(t, "eventId");
-                let target = field(t, "toStateId");
-                let Some(event) = indexed(&self.events, event_id) else {
-                    if event_id != "-1" {
-                        self.issues.push(Check::fail(Key::VerifyEventIdInvalid, event_id).at(id));
-                    }
-                    continue;
-                };
-                let Some(&state) = states.get(target) else {
-                    self.issues.push(Check::fail(Key::VerifyStateTargetInvalid, format!("{event} → {target}")).at(id));
-                    continue;
-                };
-                let nested = flags.contains("FLAG_TO_NESTED_STATE_ID_IS_VALID").then(|| field(t, "toNestedStateId"));
-                let nodes = objects.walk(state, nested, false);
-                let nested_states = nodes
-                    .iter()
-                    .filter(|n| n.attribute("class") == Some("hkbStateMachineStateInfo"))
-                    .filter_map(|n| n.attribute("name").map(str::to_owned))
-                    .collect();
-                let clips = nodes
-                    .iter()
-                    .filter(|n| n.attribute("class") == Some("hkbClipGenerator"))
-                    .filter_map(|n| n.attribute("name").map(str::to_owned))
-                    .collect();
-                let conditional = (!flags.contains("FLAG_DISABLE_CONDITION") && field(t, "condition").starts_with('#'))
-                    || flags.contains("FLAG_FROM_NESTED_STATE_ID_IS_VALID");
-                self.routes.push(Route {
-                    event,
-                    table: id.into(),
-                    source: source.clone(),
-                    source_reachable: false,
-                    state: state.into(),
-                    nested_states,
-                    clips,
-                    conditional,
-                });
-            }
-        }
-        // Ordinary edges require a source state. A nested entry can also supply one
-        // explicitly, so leave unresolved sources conditional until a step is known.
-        let routes = &mut self.routes[first..];
-        let mut reachable = HashSet::new();
-        let mut edges: HashMap<&str, Vec<&str>> = HashMap::new();
-        let mut pending = Vec::new();
-        if let Some(id) = states.get(field(machine, "startStateId")) {
-            pending.push(*id);
-        }
-        for r in routes.iter() {
-            if let Some(source) = &r.source {
-                edges.entry(source).or_default().push(&r.state);
-            } else {
-                pending.push(&r.state);
-            }
-        }
-        while let Some(id) = pending.pop() {
-            if reachable.insert(id.to_owned())
-                && let Some(next) = edges.get(id)
-            {
-                pending.extend(next);
-            }
-        }
-        for r in routes {
-            r.source_reachable = r.source.as_ref().is_none_or(|s| reachable.contains(s));
-        }
-    }
+mod transitions;
 
+impl Graph {
     fn clip(&mut self, objects: &Objects<'_>, node: Xml<'_>, synced: bool) {
         let id = node.attribute("name").unwrap_or_default();
         let mut triggers = Vec::new();

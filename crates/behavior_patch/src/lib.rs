@@ -82,6 +82,7 @@ pub struct Motion {
 }
 
 /// `x y z w` of a turn around the vertical axis, as the animation data and `RD` lines have it.
+/// A rotation by θ about +Z has quaternion `[0, 0, sin(θ/2), cos(θ/2)]`. RD may also use raw degrees.
 fn quaternion(degrees: f32) -> String {
     let (sin, cos) = (degrees.to_radians() / 2.0).sin_cos();
     format!("0 0 {sin} {cos}")
