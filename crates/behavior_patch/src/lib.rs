@@ -2,7 +2,8 @@
 //!
 //! ```text
 //! what is added                       written by             as
-//! Vec<Addition> { Play, Pair } ─┬──>  nemesis::nemesis_mod   Nemesis_Engine/mod/<code>/  (also Pandora's syntax)
+//! Vec<Addition> { Play, Pair } ─┬──>  nemesis::nemesis_mod   Nemesis_Engine/mod/<code>/  (also Pandora's syntax,
+//!                               │                            and the rewritten Nemesis: nemesis_engine/mods/<code>/)
 //!                               └──>  nemesis::pandora_mod   Pandora_Engine/mod/<code>/
 //! Vec<fnis::Entry>  ────────────────> fnis::fnis_mod         FNIS_<namespace>_List.txt, and its behavior
 //!
@@ -38,7 +39,7 @@ pub mod anim;
 pub mod anim_sets;
 pub mod fnis;
 pub mod game_files;
-pub mod hkb;
+pub use hkb_xml as hkb;
 pub mod hkx_io;
 pub mod nemesis;
 pub mod vanilla;
@@ -81,6 +82,7 @@ pub struct Motion {
 }
 
 /// `x y z w` of a turn around the vertical axis, as the animation data and `RD` lines have it.
+/// A rotation by θ about +Z has quaternion `[0, 0, sin(θ/2), cos(θ/2)]`. RD may also use raw degrees.
 fn quaternion(degrees: f32) -> String {
     let (sin, cos) = (degrees.to_radians() / 2.0).sin_cos();
     format!("0 0 {sin} {cos}")

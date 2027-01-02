@@ -1,0 +1,16 @@
+[package]
+name = "localization"
+description = "Shared translations for patch_gen and the test mod"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+
+[build-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

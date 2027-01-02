@@ -74,6 +74,7 @@ name = "behavior_patch"
 version = "0.1.0"
 dependencies = [
  "bsa",
+ "hkb_xml",
  "hkx",
  "hkxcmd_ids",
  "rig",
@@ -169,6 +170,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
+name = "dyn-clone"
+version = "1.0.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -188,6 +195,13 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
+name = "hkb_xml"
+version = "0.1.0"
+dependencies = [
+ "hkx",
+]
 
 [[package]]
 name = "hkx"
@@ -236,6 +250,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "localization"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "lz4_flex"
 version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -277,7 +298,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 [[package]]
 name = "papyrus_compiler"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "annotate-snippets",
  "papyrus_ide",
@@ -293,7 +314,7 @@ dependencies = [
 [[package]]
 name = "papyrus_decompiler"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "papyrus_pex",
  "rustc-hash",
@@ -303,7 +324,7 @@ dependencies = [
 [[package]]
 name = "papyrus_ide"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "papyrus_intern",
  "papyrus_lexer",
@@ -315,7 +336,7 @@ dependencies = [
 [[package]]
 name = "papyrus_intern"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "rustc-hash",
 ]
@@ -323,7 +344,7 @@ dependencies = [
 [[package]]
 name = "papyrus_lexer"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "memchr",
  "stdx",
@@ -332,7 +353,7 @@ dependencies = [
 [[package]]
 name = "papyrus_parser"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "papyrus_lexer",
  "stdx",
@@ -342,7 +363,7 @@ dependencies = [
 [[package]]
 name = "papyrus_pex"
 version = "0.1.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 dependencies = [
  "bitflags",
 ]
@@ -353,9 +374,15 @@ version = "0.1.0"
 dependencies = [
  "behavior_patch",
  "clap",
- "ptsf_gen",
+ "hkx",
+ "hkxcmd_ids",
+ "localization",
+ "roxmltree",
+ "schemars",
  "serde",
  "serde_json",
+ "test_mod_cases",
+ "test_mod_gen",
 ]
 
 [[package]]
@@ -365,23 +392,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "ptsf_gen"
-version = "0.1.0"
-dependencies = [
- "behavior_patch",
- "bsa",
- "clap",
- "esp",
- "hkx",
- "papyrus_compiler",
- "papyrus_decompiler",
- "papyrus_pex",
- "rig",
- "rig_hkx",
- "serde_json",
 ]
 
 [[package]]
@@ -414,6 +424,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ref-cast"
+version = "1.0.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e440fb4e4b4147295338efb76001ab9e4efc0e5839df2c47fc5ac2381d365c3"
+dependencies = [
+ "ref-cast-impl",
+]
+
+[[package]]
+name = "ref-cast-impl"
+version = "1.0.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92ecd8964f8453721699a1ed72037b0db49ce2f5a5138486ee89bed6f67cdf3a"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
 name = "rig"
 version = "0.0.0"
 source = "git+https://github.com/SARDONYX-sard/serde-hkx-enhanced?tag=0.4.0#f3ac6ae394fdb392e391a286c12c4c7eb8a5883d"
@@ -432,10 +462,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "roxmltree"
+version = "0.21.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
+
+[[package]]
+name = "schemars"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab508826f74a77ca9d5aba6ff19b522583ee3eaf28a19384ff3d0e5835fadf6e"
+dependencies = [
+ "dyn-clone",
+ "ref-cast",
+ "schemars_derive",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "schemars_derive"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1c3a92094fa7d61aa124645844facb6b554dfc797136d0f5fd1f890e2bffc69"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_derive_internals",
+ "syn",
+]
 
 [[package]]
 name = "serde"
@@ -468,6 +532,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_derive_internals"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f852137cce035d6a4df67ccce505ff6b3e9fd3a10e3e52b24dc71e650bb1a9bd"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
 name = "serde_json"
 version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -483,7 +558,7 @@ dependencies = [
 [[package]]
 name = "stdx"
 version = "0.0.0"
-source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?tag=0.7.0#b5005d2d1534ea4a9ddd918e14315e15b6dcd236"
+source = "git+https://github.com/SARDONYX-sard/papyrus_analyzer?rev=1bdaef5c1997d27b042d2630d5ea4ead3da574b6#1bdaef5c1997d27b042d2630d5ea4ead3da574b6"
 
 [[package]]
 name = "strsim"
@@ -500,6 +575,32 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "test_mod_cases"
+version = "0.1.0"
+dependencies = [
+ "behavior_patch",
+ "localization",
+]
+
+[[package]]
+name = "test_mod_gen"
+version = "0.1.0"
+dependencies = [
+ "behavior_patch",
+ "bsa",
+ "clap",
+ "esp",
+ "hkx",
+ "localization",
+ "papyrus_compiler",
+ "papyrus_decompiler",
+ "papyrus_pex",
+ "rig",
+ "rig_hkx",
+ "test_mod_cases",
 ]
 
 [[package]]

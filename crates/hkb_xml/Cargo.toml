@@ -1,0 +1,13 @@
+[package]
+name = "hkb_xml"
+description = "Objects of Havok behaviors for Skyrim, and their XML for patches"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+hkx = { workspace = true }
+
+[lints]
+workspace = true

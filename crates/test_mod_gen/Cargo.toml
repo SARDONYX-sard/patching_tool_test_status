@@ -1,0 +1,27 @@
+[package]
+name        = "test_mod_gen"
+description = "Generates the mod Patching Tool Test Status: animations, patches of all formats, the plugin"
+
+edition.workspace      = true
+license.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+test_mod_cases     = { workspace = true }
+behavior_patch     = { workspace = true }
+bsa                = { workspace = true }
+clap               = { workspace = true }
+esp                = { workspace = true }
+papyrus_compiler   = { workspace = true }
+papyrus_decompiler = { workspace = true }
+papyrus_pex        = { workspace = true }
+rig                = { workspace = true }
+localization       = { workspace = true }
+
+[dev-dependencies]
+hkx     = { workspace = true }
+rig_hkx = { workspace = true }
+
+[lints]
+workspace = true

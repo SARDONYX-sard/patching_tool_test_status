@@ -8,15 +8,30 @@ rust-version.workspace = true
 version.workspace      = true
 
 [features]
-# The command `dist`: makes the mod Patching Tool Test Status. Needs the game.
-dist = ["dep:ptsf_gen"]
+# Patching Tool Test Status distribution: build the mod and inspect patcher output.
+test_mod_gen = [
+    "dep:test_mod_gen", "dep:test_mod_cases",
+    "dep:hkx", "dep:hkxcmd_ids", "dep:roxmltree", "dep:localization",
+]
 
 [dependencies]
 behavior_patch = { workspace = true }
 clap           = { workspace = true }
-ptsf_gen       = { workspace = true, optional = true }
+test_mod_gen   = { workspace = true, optional = true }
 serde          = { workspace = true }
 serde_json     = { workspace = true }
+hkx            = { workspace = true, optional = true }
+hkxcmd_ids     = { workspace = true, optional = true }
+roxmltree      = { workspace = true, optional = true }
+schemars       = { workspace = true }
+localization   = { workspace = true, optional = true }
+
+[build-dependencies]
+test_mod_cases = { workspace = true, optional = true }
+
+[[test]]
+name = "verify"
+required-features = ["test_mod_gen"]
 
 [lints]
 workspace = true
