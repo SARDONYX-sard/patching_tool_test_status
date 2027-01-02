@@ -31,7 +31,7 @@ const PATCHERS: [(&str, &str, &str); 5] = [
     (
         "dmerge",
         "d-merge (later than v3.0.0-beta.1)",
-        "Reads FNIS lists (also of creatures), Nemesis patches, and the Pandora syntax of animation data (not that of animation sets).",
+        "Reads FNIS lists (also of creatures), Nemesis patches, and the Pandora syntax of animation data (not that of animation sets). Does not read Pandora patches, nor the .nemx patches of the new Nemesis: those tests are NG.",
     ),
     (
         "nemesis",
@@ -45,8 +45,8 @@ const PATCHERS: [(&str, &str, &str); 5] = [
     ),
     (
         "pandora",
-        "Pandora (preview-dd1fc50)",
-        "Reads FNIS lists (not their MD and RD lines: the actors play, but do not move or turn), Nemesis patches, their Pandora syntax, and Pandora patches. Both parts, Nemesis and Pandora Nemesis syntax, can be installed, but pa and km are NG in one of them then. That is a bug of Pandora: if several Nemesis patches add animation sets ($header$.txt), it keeps only those of the last one.",
+        "Pandora (preview-8b682c9)",
+        "Reads FNIS lists (not their MD and RD lines: the actors play, but do not move or turn), Nemesis patches, their Pandora syntax, and Pandora patches. Both parts, Nemesis and Pandora Nemesis syntax, can be installed, but pa and km are NG in one of them then. That is a bug of Pandora: if several Nemesis patches add animation sets to a project ($header$.txt), it keeps only those of the last one.",
     ),
     ("fnis", "FNIS (Behavior SE 7.6)", "Reads FNIS lists only."),
 ];

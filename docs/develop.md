@@ -84,8 +84,8 @@ These observations apply to the versions listed below.
 | FNIS | Behavior SE 7.6 |
 | Nemesis | v0.84-beta |
 | New Nemesis: the rewrite, with `Nemesis_Engine.exe` | 2.0.0 with fixes, see below |
-| Pandora | preview-dd1fc50 |
-| d-merge | later than v3.0.0-beta.1: some FNIS tests (`fu`, `fuo`, `ch`, ...) need fixes that this version does not have |
+| Pandora | preview-dd1fc50 in the game. preview-8b682c9, the next one, changes only the merge of `$header$.txt`, see below |
+| d-merge | later than v3.0.0-beta.1: some FNIS tests (`fu`, `fuo`, `ch`, ...) need fixes that this version does not have. It does not read the parts New Nemesis and Pandora patch |
 
 A patcher that stops at one patch patches nothing at all. So the parts `fnis` and `nemesis` have only what every patcher
 that reads them can read, and what stops one of them is an option of its own in the installer, which it greys out:
@@ -126,12 +126,15 @@ In the game, with the fixes:
 The scripts of the alternate animations are `FNIS_aa.pex` of its package, and `FNIS_aa2.pex` that it writes. FNIS and
 Dyn FNIS AA Functions have files of the same names: let those of the new Nemesis win.
 
-### Pandora preview-dd1fc50
+### Pandora preview-8b682c9
 
 - It does not read the `MD` and `RD` lines of FNIS lists: the actor plays, but does not move or turn.
-- A bug: it replaces the list of animation sets of a project (`$header$.txt`) with that of each Nemesis patch, so only the
-  last patch keeps its new sets. The parts Nemesis and Pandora Nemesis syntax are two such patches: with both installed,
-  `pa` and `km` are NG in one of them, and all else works. Install one alone to see that its `pa` and `km` are right.
+- A bug: it replaces the list of animation sets of a project (`animationsetdatasinglefile/<project>/$header$.txt`) with that
+  of each Nemesis patch, so only the last patch keeps its new sets. preview-8b682c9 fixed the same bug for the list of
+  projects (`<root>/$header$/$header$.txt`), not for this one: of the patches here, applied one after the other by its
+  `NemesisCachePatcher`, only the sets of the second were left, in both orders. With both the
+  parts Nemesis and Pandora Nemesis syntax installed, `pa` and `km` are NG in one of them, and all else works. Install one
+  alone to see that its `pa` and `km` are right.
 
 ## Workspace layout
 
